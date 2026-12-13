@@ -36,7 +36,7 @@ def render_analyzer_page(db_manager: Any) -> None:
         placeholder="e.g., 150g chicken, 1 cup rice, 1 bowl salad",
         height=100,
     )
-    analyze_text = st.button("🔍 Analyze Meal", type="primary")
+    analyze_text = st.button("🔍 Analyze Meal")
 
     st.subheader("📸 Meal Photo")
     uploaded_file = st.file_uploader(
