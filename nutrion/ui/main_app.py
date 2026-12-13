@@ -196,8 +196,8 @@ def render_app() -> None:
 
         tab1, tab2, tab3, tab4 = st.tabs(
             [
-                "⚖️ Nutrition Plan",
-                "🧠 Ask Anything",
+                "⚖️ Nutrition Planner",
+                "🧠 Chat Assistant",
                 "🍽️ Meal Analyzer",
                 "📊 Nutrition Dashboard",
             ]
