@@ -25,6 +25,13 @@ venv.bak/
 htmlcov/
 .coverage
 
+# AI tooling metadata
+.agents/
+.claude/
+
+# Streamlit local config
+.streamlit/
+
 # IDE & OS
 .vscode/
 .idea/
