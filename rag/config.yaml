@@ -1,12 +1,21 @@
-app_name: "Gemini RAG for Nutrion"
+app_name: "Nutrion RAG Pipeline"
 
-gemini:
-  llm_model: "meta-llama/llama-3.3-70b-instruct:free"
-  embedding_model: "openai/text-embedding-3-small"
+providers:
+  gemini:
+    llm_model: "gemini-2.5-flash"
+    embedding_model: "models/gemini-embedding-001"
+    embedding_dimensions: 1536
+  openrouter:
+    llm_model: "google/gemini-2.5-flash"
+    embedding_model: "openai/text-embedding-3-small"
+    embedding_dimensions: 1536
+  openai:
+    llm_model: "gpt-4o-mini"
+    embedding_model: "text-embedding-3-small"
+    embedding_dimensions: 1536
 
 data_ingestion:
   document_sources:
-
     - type: "website"
       urls:
         - "https://www.who.int/health-topics/nutrition"
@@ -22,19 +31,22 @@ data_ingestion:
 
     # - type: "markdown"
     #   path: "./data/web/"
+
   chunking:
     chunk_size: 1000
     chunk_overlap: 200
-    
-  vector_store:
-    # type: "chromadb"
-    # persist_directory: "./rag/chroma_db"
-    # collection_name: "nutribench_rag"
 
+  vector_store:
     type: "supabase"
+    table_name: "embeddings"
+    query_name: "match_documents"
     supabase_url: ""
     supabase_key: ""
 
 rag:
   retrieval_k: 8
-  chain_type: "stuff"
+  rerank_top_n: 4
+  reranker:
+    enabled: false
+    url: ""
+    model: ""

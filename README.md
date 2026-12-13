@@ -1,99 +1,104 @@
-# Nutrion: Smart Nutrition and Diet Assistant
+# Nutrion: AI-Powered Nutrition & Diet Assistant
 
-## Meal Planner (Mistral)
+Nutrion is a modular, full-stack AI nutrition assistant built with Streamlit, LangChain, PyTorch (Food-101), and Supabase. It combines retrieval-augmented generation (RAG), a plan-act-verify agent with medical safety guardrails, personalized macro planning, multimodal meal analysis (free-text + food image classification), and an interactive daily intake dashboard.
 
-`meal.py` generates daily macro plans using the Mistral API.
+## Features
 
-- Required: `MISTRAL_API_KEY`
-- Optional: `MISTRAL_MODEL` (model ID). Defaults to the fine‑tuned model used by the maintainer if not overridden.
+- **Personalized Nutrition Plan (`nutrion/meal_planner.py`)**: Generates daily calorie/macro targets and meal suggestions via OpenRouter, Google Gemini, or Mistral, with a deterministic Mifflin-St Jeor TDEE fallback when no API keys are set.
+- **Ask Anything — RAG, Personal Coach & Agent (`nutrion/ui/chat_page.py`, `nutrion/agents/`)**:
+  - **General RAG**: Grounded Q&A over ingested WHO/Harvard/PDF nutrition documents stored in Supabase Vector Store.
+  - **User Coach**: Personalizes responses using the user's saved profile, allergies, goals, and macro targets.
+  - **Agent Mode**: Plan-act-verify orchestrator with tool routing (macro calculator + RAG retrieval), safety verifier, and collapsible execution trace.
+- **Multimodal Meal Analyzer (`nutrion/nutrition.py`, `nutrion/vision.py`)**:
+  - Parses English and Burmese free-text meals (LLM extraction with rule-based fallback) and computes macros via USDA FoodData Central (with a built-in fallback nutrition table).
+  - Classifies meal photos using a ResNet-50 Food-101 classifier (`model_weights/food101_model.pth`).
+- **Nutrition Dashboard (`nutrion/ui/dashboard_page.py`)**: Tracks daily intake vs. planned targets with Plotly bar/pie charts and goal deltas.
+- **Flexible Storage & Auth (`nutrion/auth.py`, `nutrion/database.py`)**: Supports Supabase Auth + PostgreSQL (SQLAlchemy) in production and runs out-of-the-box in local session-state demo mode with zero external services required.
 
-Ways to run it:
-- Use a fine‑tuned model you have access to: set `MISTRAL_MODEL` to your FT model ID (e.g., `ft:ministral-3b-latest:xxxx`)
-- Use a base/public model: set `MISTRAL_MODEL` to a base model (e.g., `mistral-small-latest`). Output quality may vary.
-- Maintain your own fine‑tune: prepare a small instruction dataset, fine‑tune via the Mistral console/CLI, then set the resulting model ID in `MISTRAL_MODEL`.
+## Quickstart (`uv`)
 
-Note: If `MISTRAL_API_KEY` is missing, `meal.py` will fail at runtime. Ensure the key is present in `.env` or deployment secrets.
+Requires Python 3.11–3.12 and [`uv`](https://docs.astral.sh/uv/).
 
-## Overview
+```bash
+# 1. Install core dependencies (add --extra vision for Food-101 image classification)
+uv sync --extra vision
 
-Nutrion is a Streamlit-based web application that serves as a comprehensive nutrition and diet assistant. The application provides users with AI-powered nutrition advice, meal analysis capabilities, nutrition tracking dashboards, and report generation features. The system is designed with a modular architecture that separates authentication, database operations, and utility functions for maintainability and scalability.
+# 2. (Optional) Configure API keys / Supabase
+cp .env.example .env
 
+# 3. Launch the app
+uv run nutrion
+```
 
-## Quickstart
+The app runs locally at `http://127.0.0.1:8501` by default.
 
-- Clone the repo
-- Create a virtual environment and install deps
-  - Python 3.10+ recommended
-  - `pip install -r requirements.txt`
-- Copy `.env.example` to `.env` and fill values (see below)
-- Run the app
-  - `streamlit run app.py`
-
+> **No API keys yet?** You can run `DISABLE_RAG=1 uv run nutrion`, sign up in local demo mode, generate a deterministic macro plan, analyze meals using the built-in parser/nutrition table, and view the live dashboard immediately.
 
 ## Environment Variables
 
-Create a `.env` in the project root. See `.env.example` for a template.
+See `.env.example` for the full template.
 
-- SUPABASE_URL
-- SUPABASE_ANON_KEY
-- SUPABASE_SERVICE_ROLE_KEY (optional; for server-side maintenance or ingestion)
-- DATABASE_URL (optional; SQLAlchemy URL if not using session-state fallback)
-- GOOGLE_API_KEY (required for Gemini LLM + embeddings)
-- MISTRAL_API_KEY (required for meal planning in `meal.py`)
-- MISTRAL_MODEL (optional; fine-tuned model ID to use for meal planning)
+| Variable | Purpose | Required? |
+| --- | --- | --- |
+| `SUPABASE_URL` | Supabase project URL (`https://<ref>.supabase.co`) | Optional (local demo mode if unset) |
+| `SUPABASE_PUBLISHABLE_KEY` | New Supabase publishable key (`sb_publishable_...`); `SUPABASE_ANON_KEY` also supported | Optional |
+| `SUPABASE_SECRET_KEY` | Server-side key for RAG ingestion (`sb_secret_...`); `SUPABASE_SERVICE_ROLE_KEY` also supported | Only for RAG ingestion |
+| `DATABASE_URL` | SQLAlchemy PostgreSQL connection string (`uv sync --extra postgres`) | Optional |
+| `OPENROUTER_API_KEY` / `GOOGLE_API_KEY` | LLM & embeddings provider (`LLM_PROVIDER=openrouter\|gemini`) | Optional |
+| `MISTRAL_API_KEY` | Optional Mistral meal-planning backend (`MISTRAL_MODEL`) | Optional |
+| `FDC_API_KEY` | Free [USDA FoodData Central](https://fdc.nal.usda.gov/api-key-signup.html) key | Optional (built-in fallback table included) |
+| `DISABLE_RAG` | Set to `1` to disable RAG initialization for offline demos | Optional |
 
-Notes:
-- Secrets must NOT be committed. `.gitignore` already excludes `.env`.
-- RAG components and `auth.py`/`rag/src/vector_store.py` read credentials from environment variables first.
+## RAG Knowledge Base Ingestion
 
+```bash
+# Optional: crawl nutrition guidelines into data/web/
+uv sync --extra crawler
+uv run python tools/crawl.py --site who --max-pages 10
 
-## Running
+# Ingest documents configured in rag/config.yaml into Supabase Vector Store
+uv run python -m nutrion.rag.ingest
+```
 
-- Development: `streamlit run app.py`
-- The app uses UTC to determine “today” for meal logs and dashboard. Times are not displayed per meal.
+## Project Layout
 
+```text
+nutrition-diet-assistant/
+├── app.py                     # Thin Streamlit entry point
+├── pyproject.toml             # Authoritative uv/PEP 621 package & dependency config
+├── uv.lock                    # Reproducible lockfile
+├── requirements.txt           # Pip mirror for Streamlit Cloud
+├── nutrion/
+│   ├── config.py              # Typed env/path settings & logging
+│   ├── cli.py                 # `nutrion` console entry point (localhost-bound)
+│   ├── auth.py                # Supabase Auth + PBKDF2 local fallback
+│   ├── database.py            # SQLAlchemy + session-state persistence
+│   ├── chat_manager.py        # Chat session CRUD
+│   ├── nutrition.py           # BMR/TDEE, free-text parser, USDA FDC & fallback lookup
+│   ├── meal_planner.py        # LLM + Mifflin-St Jeor daily macro planner
+│   ├── vision.py              # Lazy-loaded Food-101 ResNet-50 classifier
+│   ├── agents/                # Plan-act-verify orchestrator, tools, safety verifier
+│   ├── rag/                   # Config loader, loaders, embeddings, vector store, ingest
+│   ├── services/              # RAG & Agent service facades
+│   └── ui/                    # Streamlit pages & version-compat helpers
+├── model_weights/             # Food-101 weights & 101 class labels
+├── rag/config.yaml            # RAG ingestion & retrieval config
+├── tools/                     # Polite web crawlers (WHO, USDA, Harvard)
+├── tests/                     # Unit, regression, vision & AppTest smoke tests
+├── docs/AUDIT.md              # Full code, security & model audit report
+└── legacy/                    # Archived pre-refactor scripts & voice prototypes
+```
 
-## RAG: Knowledge Base Ingestion
+## Development & Verification
 
-- Place source URLs or use `tools/crawl.py` to build local Markdown documents.
-- Configure `rag/config.yaml` (no secrets). Vector store credentials are taken from env.
-- Ingest:
-  - `python rag/src/ingest.py`
-  - Requires `GOOGLE_API_KEY`, `SUPABASE_URL`, and either `SUPABASE_ANON_KEY` or `SUPABASE_SERVICE_ROLE_KEY` in `.env`.
+```bash
+uv sync --extra dev --extra vision
+uv run ruff check nutrion app.py tests
+uv run pytest -v
+```
 
+## Known Limitations
 
-## Deployment
-
-### Streamlit Cloud
-- Add your environment variables in Streamlit Secrets or environment settings:
-  - SUPABASE_URL, SUPABASE_ANON_KEY, GOOGLE_API_KEY, MISTRAL_API_KEY, and optionally DATABASE_URL
-- Ensure `requirements.txt` is used by the service.
-
-### Docker (optional)
-- You can create a simple Dockerfile if needed. Not provided by default.
-
-
-## Security & Privacy
-
-- No secrets are hardcoded. Use environment variables (`.env`) locally.
-- Authentication integrates with Supabase Auth; fallback session-state is for development only.
-- All timestamps are stored in UTC; the UI computes “today” in UTC.
-- Optional maintenance: a button allows users to clear prior days’ meals.
-
-
-## Project Structure (high-level)
-
-- `app.py` — Streamlit UI, RAG wiring, timezone-aware filtering.
-- `auth.py` — Sign up / login via Supabase; loads creds from env.
-- `database.py` — `DatabaseManager` for meals, analyses, preferences, and cleanup helpers.
-- `rag/` — RAG ingestion and vector store setup (Supabase Vector Store via env).
-- `tools/` — Utilities like `crawl.py` for building a nutrition KB.
-
-
-## Troubleshooting
-
-- RAG not initializing: Ensure `GOOGLE_API_KEY` is set and Supabase env vars are present.
-- Supabase connection issues: Verify `SUPABASE_URL` and keys. For SQLAlchemy DB, verify `DATABASE_URL`.
-
-
-
+- **Single-image portion estimation**: `NutriNetVision.estimate_portion()` uses a fixed 200 g default because monocular Food-101 classification lacks scale/depth cues.
+- **Local demo persistence**: Without `DATABASE_URL` / Supabase, accounts, meal logs, and chat sessions live in Streamlit `session_state` and reset when the browser session restarts.
+- **Voice assistant**: Archived in `legacy/` because desktop audio hardware dependencies (`sounddevice`, `pyttsx3`) are incompatible with headless web deployments.
