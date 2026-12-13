@@ -2,7 +2,7 @@ app_name: "Nutrion RAG Pipeline"
 
 providers:
   gemini:
-    llm_model: "gemini-2.5-flash"
+    llm_model: "gemini-3.5-flash-lite"
     embedding_model: "models/gemini-embedding-001"
     embedding_dimensions: 1536
   openrouter:

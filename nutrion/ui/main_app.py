@@ -186,7 +186,7 @@ def render_app() -> None:
         st.markdown(
             """
             <div style="text-align: center;">
-                <h3>🍚 <b>Nutrion: Smart Nutrition and Diet Assistant</b> 🥗</h3>
+                <h2>🍚 <b>Nutrion: Smart Nutrition and Diet Assistant</b> 🥗</h2>
                 <p style="font-size: 15px; color: #666;">Your personal nutrition companion</p>
             </div>
             """,
@@ -194,13 +194,25 @@ def render_app() -> None:
         )
         st.markdown("---")
 
+        st.markdown(
+            """
+            <style>
+            .st-key-nutrition_tabs [data-testid="stTab"] p {
+                font-size: 22px; /* or e.g. 20px */
+                font-weight: 600;
+            }
+            </style>
+            """,
+            unsafe_allow_html=True,
+        )
+
         tab1, tab2, tab3, tab4 = st.tabs(
             [
                 "⚖️ Nutrition Planner",
                 "🧠 Chat Assistant",
                 "🍽️ Meal Analyzer",
                 "📊 Nutrition Dashboard",
-            ]
+            ], key="nutrition_tabs"
         )
         with tab1:
             render_plan_page(db_manager)
