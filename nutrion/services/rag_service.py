@@ -67,7 +67,15 @@ def init_rag(cfg_path: str | Path | None = None) -> dict[str, Any]:
 
     rag_cfg = cfg.get("rag") or {}
     retrieval_k = int(rag_cfg.get("retrieval_k", 8))
-    retriever = vs.as_retriever(search_kwargs={"k": retrieval_k})
+    search_mode = str(rag_cfg.get("search_mode", "hybrid"))
+    rrf_k = int(rag_cfg.get("rrf_k", 60))
+    retriever = vs.as_retriever(
+        search_kwargs={
+            "k": retrieval_k,
+            "search_mode": search_mode,
+            "rrf_k": rrf_k,
+        }
+    )
 
     llm = get_llm(model_name=llm_cfg.get("llm_model"), provider=llm_provider)
     reranker = _build_optional_reranker(cfg)
@@ -78,9 +86,10 @@ def init_rag(cfg_path: str | Path | None = None) -> dict[str, Any]:
         reranker=reranker,
     )
     logger.info(
-        "RAG initialized | llm_provider=%s | emb_provider=%s | k=%d | reranker=%s",
+        "RAG initialized | llm_provider=%s | emb_provider=%s | mode=%s | k=%d | reranker=%s",
         llm_provider,
         emb_provider,
+        search_mode,
         retrieval_k,
         bool(reranker),
     )

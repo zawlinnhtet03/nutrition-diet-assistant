@@ -33,6 +33,7 @@ data_ingestion:
     #   path: "./data/web/"
 
   chunking:
+    strategy: "markdown_header"   # markdown_header | recursive
     chunk_size: 1000
     chunk_overlap: 200
 
@@ -40,11 +41,14 @@ data_ingestion:
     type: "supabase"
     table_name: "embeddings"
     query_name: "match_documents"
+    hybrid_query_name: "match_documents_hybrid"
     supabase_url: ""
     supabase_key: ""
 
 rag:
+  search_mode: "hybrid"           # hybrid (auto-falls back to dense if RPC not applied) | dense
   retrieval_k: 8
+  rrf_k: 60
   rerank_top_n: 4
   reranker:
     enabled: false

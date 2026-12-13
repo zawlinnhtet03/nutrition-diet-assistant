@@ -1,0 +1,122 @@
+[
+  {
+    "id": "who_fruit_veg",
+    "query": "How many grams of fruits and vegetables does WHO recommend per day?",
+    "expected_terms": ["400", "fruit", "vegetable", "five portions"],
+    "topic": "who_healthy_diet"
+  },
+  {
+    "id": "who_free_sugars",
+    "query": "What is the WHO recommended limit for free sugars in daily energy intake?",
+    "expected_terms": ["10%", "5%", "free sugars"],
+    "topic": "who_healthy_diet"
+  },
+  {
+    "id": "who_salt_limit",
+    "query": "What is the WHO daily salt intake limit for adults?",
+    "expected_terms": ["5 g", "5g", "2 g", "sodium", "salt"],
+    "topic": "who_healthy_diet"
+  },
+  {
+    "id": "who_total_fat",
+    "query": "What percentage of total energy intake should come from fats according to WHO?",
+    "expected_terms": ["30%", "saturated", "10%", "trans"],
+    "topic": "who_healthy_diet"
+  },
+  {
+    "id": "who_trans_fat",
+    "query": "What is the WHO limit for industrially produced trans-fats?",
+    "expected_terms": ["1%", "trans"],
+    "topic": "who_healthy_diet"
+  },
+  {
+    "id": "harvard_plate_veg",
+    "query": "How much of the Harvard Healthy Eating Plate should be vegetables and fruits?",
+    "expected_terms": ["half", "1/2", "vegetables", "fruits"],
+    "topic": "harvard_plate"
+  },
+  {
+    "id": "harvard_whole_grains",
+    "query": "What proportion of the Healthy Eating Plate should be whole grains?",
+    "expected_terms": ["quarter", "1/4", "whole grains"],
+    "topic": "harvard_plate"
+  },
+  {
+    "id": "harvard_protein",
+    "query": "What protein sources does Harvard Nutrition Source recommend prioritizing?",
+    "expected_terms": ["fish", "poultry", "beans", "nuts", "red meat"],
+    "topic": "harvard_protein"
+  },
+  {
+    "id": "protein_rda",
+    "query": "What is the general recommended daily protein intake per kilogram of body weight for adults?",
+    "expected_terms": ["0.8", "protein", "kilogram", "kg"],
+    "topic": "harvard_protein"
+  },
+  {
+    "id": "harvard_oils",
+    "query": "Which cooking oils are recommended as healthy plant oils on the Healthy Eating Plate?",
+    "expected_terms": ["olive", "canola", "plant oil", "unsaturated"],
+    "topic": "harvard_plate"
+  },
+  {
+    "id": "harvard_drinks",
+    "query": "What beverages should be prioritized and which avoided according to the Healthy Eating Plate?",
+    "expected_terms": ["water", "coffee", "tea", "sugary"],
+    "topic": "harvard_plate"
+  },
+  {
+    "id": "fiber_benefits",
+    "query": "Why is dietary fiber important for metabolic and digestive health?",
+    "expected_terms": ["fiber", "cholesterol", "blood sugar", "digestion"],
+    "topic": "nutrition_general"
+  },
+  {
+    "id": "potassium_sodium",
+    "query": "How does potassium intake interact with sodium and blood pressure?",
+    "expected_terms": ["potassium", "sodium", "blood pressure", "hypertension"],
+    "topic": "who_healthy_diet"
+  },
+  {
+    "id": "saturated_vs_unsaturated",
+    "query": "What is the difference between saturated and unsaturated fats for heart health?",
+    "expected_terms": ["saturated", "unsaturated", "cholesterol", "heart"],
+    "topic": "who_healthy_diet"
+  },
+  {
+    "id": "weight_loss_deficit",
+    "query": "How should daily calorie intake be balanced against energy expenditure to prevent unhealthy weight gain?",
+    "expected_terms": ["energy", "expenditure", "balance", "weight"],
+    "topic": "who_healthy_diet"
+  },
+  {
+    "id": "infant_breastfeeding",
+    "query": "How long does WHO recommend exclusive breastfeeding for infants?",
+    "expected_terms": ["6 months", "breastfeeding", "exclusive"],
+    "topic": "who_healthy_diet"
+  },
+  {
+    "id": "processed_meat",
+    "query": "Why does Harvard advise limiting processed meats like bacon and sausages?",
+    "expected_terms": ["processed", "red meat", "cardiovascular", "cancer", "limit"],
+    "topic": "harvard_protein"
+  },
+  {
+    "id": "plant_protein",
+    "query": "Can plant-based protein sources provide adequate nutrition compared to animal protein?",
+    "expected_terms": ["plant", "legumes", "beans", "tofu", "nuts", "protein"],
+    "topic": "harvard_protein"
+  },
+  {
+    "id": "micronutrients_deficiency",
+    "query": "What are common micronutrient deficiencies highlighted by WHO?",
+    "expected_terms": ["iron", "vitamin a", "iodine", "micronutrient"],
+    "topic": "who_nutrition"
+  },
+  {
+    "id": "balanced_plate_activity",
+    "query": "Beyond food choices, what lifestyle factor is highlighted alongside the Healthy Eating Plate?",
+    "expected_terms": ["active", "physical activity", "exercise"],
+    "topic": "harvard_plate"
+  }
+]
