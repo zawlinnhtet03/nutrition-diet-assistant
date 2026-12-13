@@ -66,9 +66,11 @@ def test_rag_pipeline_citations_and_user_profile():
     out = pipe.invoke({"query": "How much protein?", "user_profile": '{"Allergies": "Peanuts"}'})
 
     assert "[1]" in out["result"]
-    assert len(out["citations"]) == 2
+    # Only the source the answer actually cited survives; retrieved-but-unused stays available.
+    assert len(out["citations"]) == 1
     assert out["citations"][0]["label"] == "WHO Protein Guide"
-    assert out["citations"][1]["label"] == "harvard_plate.md"
+    assert len(out["retrieved_citations"]) == 2
+    assert out["retrieved_citations"][1]["label"] == "harvard_plate.md"
     assert len(out["source_documents"]) == 2
     assert "Peanuts" in str(llm.last_messages)
 

@@ -29,6 +29,8 @@ class ChatManager:
         self.supabase: Client | None = supabase_client
         self.database_url = database_url if database_url is not None else settings.database_url
         self.engine = None
+        # None = not probed yet; keeps older Supabase schemas working without a migration.
+        self._citations_column_ok: bool | None = None
 
         if (
             self.supabase is None
@@ -205,12 +207,33 @@ class ChatManager:
             st.error(f"Failed to load chat sessions: {exc}")
             return []
 
+    def _supports_citations_column(self) -> bool:
+        """Probe (once) whether chat_history has a `citations` jsonb column."""
+        if self._citations_column_ok is not None:
+            return self._citations_column_ok
+        if self.supabase is None:
+            self._citations_column_ok = False
+            return False
+        try:
+            self.supabase.table("chat_history").select("citations").limit(1).execute()
+            self._citations_column_ok = True
+            logger.info("Chat citations persistence enabled | column=chat_history.citations")
+        except Exception as exc:
+            self._citations_column_ok = False
+            logger.info(
+                "Chat citations persistence disabled (no chat_history.citations column): %s", exc
+            )
+        return self._citations_column_ok
+
     def get_chat_history(self, session_id: str, user_id: str | None = None) -> list[dict[str, Any]]:
         if self.supabase is not None:
             try:
+                columns = "id, user_message, assistant_response, created_at, feedback"
+                if self._supports_citations_column():
+                    columns += ", citations"
                 query = (
                     self.supabase.table("chat_history")
-                    .select("id, user_message, assistant_response, created_at, feedback")
+                    .select(columns)
                     .eq("session_id", session_id)
                 )
                 if user_id:
@@ -223,6 +246,7 @@ class ChatManager:
                         "assistant_response": r.get("assistant_response", ""),
                         "created_at": r.get("created_at"),
                         "feedback": r.get("feedback"),
+                        "citations": r.get("citations") or [],
                     }
                     for r in rows
                 ]
@@ -279,23 +303,29 @@ class ChatManager:
             return []
 
     def add_message_to_chat(
-        self, session_id: str, user_id: str, user_message: str, assistant_response: str
+        self,
+        session_id: str,
+        user_id: str,
+        user_message: str,
+        assistant_response: str,
+        citations: list[dict[str, Any]] | None = None,
     ) -> bool:
         now = _utc_now()
         now_iso = now.isoformat()
 
         if self.supabase is not None:
             try:
-                self.supabase.table("chat_history").insert(
-                    {
-                        "id": str(uuid.uuid4()),
-                        "session_id": session_id,
-                        "user_id": user_id,
-                        "user_message": user_message,
-                        "assistant_response": assistant_response,
-                        "created_at": now_iso,
-                    }
-                ).execute()
+                payload: dict[str, Any] = {
+                    "id": str(uuid.uuid4()),
+                    "session_id": session_id,
+                    "user_id": user_id,
+                    "user_message": user_message,
+                    "assistant_response": assistant_response,
+                    "created_at": now_iso,
+                }
+                if citations and self._supports_citations_column():
+                    payload["citations"] = citations
+                self.supabase.table("chat_history").insert(payload).execute()
                 self.supabase.table("chat_sessions").update({"updated_at": now_iso}).eq(
                     "id", session_id
                 ).eq("user_id", user_id).execute()
@@ -316,6 +346,7 @@ class ChatManager:
                     "assistant_response": assistant_response,
                     "created_at": now,
                     "feedback": None,
+                    "citations": citations or [],
                 }
             )
             session["updated_at"] = now

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -22,26 +23,47 @@ Use the retrieved context below to answer the user's question clearly and concis
 - If the retrieved context does not cover the question, state that clearly and provide brief general guidance."""
 
 
+def _source_label(meta: dict[str, Any], idx: int) -> str:
+    raw_source = (
+        meta.get("original_source")
+        or meta.get("title")
+        or meta.get("source")
+        or meta.get("source_path")
+        or meta.get("url")
+        or f"Document {idx}"
+    )
+    raw_str = " ".join(str(raw_source).split())
+    return Path(raw_str).name if "/" in raw_str and not raw_str.startswith("http") else raw_str
+
+
+def _page_hint(meta: dict[str, Any]) -> str:
+    """Human page reference: prefers loader's 1-based page_label, falls back to 0-based page."""
+    label = meta.get("page_label")
+    if label not in (None, ""):
+        return f"p. {label}"
+    page = meta.get("page")
+    if isinstance(page, bool) or page in (None, ""):
+        return ""
+    try:
+        return f"p. {int(page) + 1}"
+    except (TypeError, ValueError):
+        return f"p. {page}"
+
+
+def _section_hint(meta: dict[str, Any]) -> str:
+    parts = [str(meta.get(key) or "").strip() for key in ("section_h1", "section_h2", "section_h3")]
+    return " › ".join(part for part in parts if part)
+
+
 def format_citations(documents: list[Document]) -> tuple[str, list[dict[str, str]]]:
     """Build numbered context text and structured citation entries (inspired by source_citation.py)."""
     context_blocks: list[str] = []
     citations: list[dict[str, str]] = []
     for idx, doc in enumerate(documents, start=1):
         meta = dict(doc.metadata or {})
-        raw_source = (
-            meta.get("original_source")
-            or meta.get("title")
-            or meta.get("source")
-            or meta.get("source_path")
-            or meta.get("url")
-            or f"Document {idx}"
-        )
-        raw_str = " ".join(str(raw_source).split())
-        label = (
-            Path(raw_str).name
-            if "/" in raw_str and not raw_str.startswith("http")
-            else raw_str
-        )
+        label = _source_label(meta, idx)
+        page = _page_hint(meta)
+        section = _section_hint(meta)
         source_val = str(meta.get("source") or "")
         url = str(
             meta.get("url")
@@ -49,9 +71,35 @@ def format_citations(documents: list[Document]) -> tuple[str, list[dict[str, str
             or (source_val if source_val.startswith("http") else "")
         ).strip()
         snippet = (doc.page_content or "").strip()
-        context_blocks.append(f"[{idx}] Source: {label}\n{snippet}")
-        citations.append({"index": str(idx), "label": label, "url": url})
+        # Locator makes repeated hits from one document distinguishable, for reader and LLM alike.
+        locator = " · ".join(part for part in (page, section) if part)
+        header = f"{label} ({locator})" if locator else label
+        context_blocks.append(f"[{idx}] Source: {header}\n{snippet}")
+        citations.append(
+            {
+                "index": str(idx),
+                "label": label,
+                "url": url,
+                "page": page,
+                "section": section,
+                "snippet": " ".join(snippet.split())[:240],
+            }
+        )
     return "\n\n".join(context_blocks), citations
+
+
+def cited_citations(answer: str, citations: list[dict[str, str]]) -> list[dict[str, str]]:
+    """Keep only sources the answer actually references inline.
+
+    A greeting or an answer that used no context returns no citations, so the UI never
+    shows irrelevant "sources" for a reply that was not grounded in them.
+    """
+    referenced = {match for match in re.findall(r"\[(\d{1,2})\]", answer or "")}
+    if not referenced:
+        return []
+    kept = [cite for cite in citations if str(cite.get("index")) in referenced]
+    # Model cited numbers outside the provided range: show what was retrieved rather than nothing.
+    return kept or citations
 
 
 class NutritionRAGPipeline:
@@ -111,12 +159,19 @@ class NutritionRAGPipeline:
         )
         response = self.llm.invoke(messages)
         answer = getattr(response, "content", None) or str(response)
+        grounded = cited_citations(answer, citations)
         elapsed_ms = round((time.perf_counter() - start) * 1000.0, 1)
-        logger.info("RAG invoke ok | docs=%d | latency_ms=%.1f", len(docs), elapsed_ms)
+        logger.info(
+            "RAG invoke ok | docs=%d | cited=%d | latency_ms=%.1f",
+            len(docs),
+            len(grounded),
+            elapsed_ms,
+        )
 
         out: dict[str, Any] = {
             "result": answer.strip(),
-            "citations": citations,
+            "citations": grounded,
+            "retrieved_citations": citations,
             "latency_ms": elapsed_ms,
         }
         if self.return_source_documents:

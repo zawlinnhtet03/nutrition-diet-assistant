@@ -5,14 +5,14 @@ providers:
     llm_model: "gemini-3.5-flash-lite"
     embedding_model: "models/gemini-embedding-001"
     embedding_dimensions: 1536
-  openrouter:
-    llm_model: "google/gemini-2.5-flash"
-    embedding_model: "openai/text-embedding-3-small"
-    embedding_dimensions: 1536
-  openai:
-    llm_model: "gpt-4o-mini"
-    embedding_model: "text-embedding-3-small"
-    embedding_dimensions: 1536
+  # openrouter:
+  #   llm_model: "google/gemini-2.5-flash"
+  #   embedding_model: "openai/text-embedding-3-small"
+  #   embedding_dimensions: 1536
+  # openai:
+  #   llm_model: "gpt-4o-mini"
+  #   embedding_model: "text-embedding-3-small"
+  #   embedding_dimensions: 1536
 
 data_ingestion:
   document_sources:

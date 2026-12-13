@@ -4,7 +4,7 @@ Nutrion is a modular, full-stack AI nutrition assistant built with **Streamlit**
 
 ## Features
 
-- **Personalized Nutrition Plan**: Generates daily calorie/macro targets and meal suggestions via Google Gemini (`gemini-2.5-flash`), OpenRouter, OpenAI, or Mistral, with a deterministic Mifflin-St Jeor TDEE fallback when no LLM key is set.
+- **Personalized Nutrition Plan**: Generates daily calorie/macro targets and meal suggestions via Google Gemini, OpenRouter, OpenAI, or Mistral, with a deterministic Mifflin-St Jeor TDEE fallback when no LLM key is set.
 - **Ask Anything — Hybrid RAG, Personal Coach & Agent**:
   - **General RAG**: Grounded Q&A over WHO, Harvard Nutrition Source, and local nutrition references using Supabase **Hybrid RRF** search (`pgvector` dense + PostgreSQL `tsvector` full-text), optional HTTP reranking, and inline numbered citations (`[1], [2]`) with a collapsible **Sources & Citations** panel.
   - **User Coach**: Personalizes grounded RAG responses using the user's saved profile (allergies, goals, health metrics, and macro targets).
@@ -48,7 +48,7 @@ Run the bundled SQL setup scripts in **Supabase Dashboard → SQL Editor** to:
 | `SUPABASE_URL` | Supabase project URL (`https://<ref>.supabase.co`) | Optional (local demo mode if unset) |
 | `SUPABASE_PUBLISHABLE_KEY` | Supabase publishable key (`sb_publishable_...`); legacy `SUPABASE_ANON_KEY` supported | Optional |
 | `SUPABASE_SECRET_KEY` | Server-side key (`sb_secret_...`) for offline KB ingestion only | Only for ingestion |
-| `GOOGLE_API_KEY` | Google Gemini LLM (`gemini-2.5-flash`) & embeddings (`models/gemini-embedding-001` @ 1536 dims) | Recommended |
+| `GOOGLE_API_KEY` | Google Gemini LLM & embeddings (`models/gemini-embedding-001` @ 1536 dims) | Recommended |
 | `OPENROUTER_API_KEY` / `OPENAI_API_KEY` | Alternative LLM/embedding providers (`LLM_PROVIDER=gemini\|openrouter\|openai`) | Optional |
 | `FDC_API_KEY` | Free [USDA FoodData Central](https://fdc.nal.usda.gov/api-key-signup.html) key | Optional (built-in fallback table included) |
 | `RERANK_URL`, `RERANK_MODEL`, `RERANK_API_KEY` | Optional Cohere-compatible HTTP `/rerank` second-stage reranker | Optional |

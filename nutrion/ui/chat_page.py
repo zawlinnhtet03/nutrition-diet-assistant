@@ -24,6 +24,40 @@ def _retrieve_docs(retriever: Any, query: str):
     return retriever.get_relevant_documents(query)
 
 
+def _group_citations(citations: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Collapse repeated hits from the same source+page into one entry with combined indices."""
+    grouped: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for cite in citations or []:
+        if not isinstance(cite, dict):
+            continue
+        label = str(cite.get("label") or "Source")
+        page = str(cite.get("page") or "")
+        url = str(cite.get("url") or "")
+        key = (label, page, url)
+        entry = grouped.setdefault(
+            key, {"label": label, "page": page, "url": url, "indices": [], "snippet": ""}
+        )
+        idx = str(cite.get("index") or "")
+        if idx:
+            entry["indices"].append(idx)
+        if not entry["snippet"] and cite.get("snippet"):
+            entry["snippet"] = str(cite["snippet"])
+    return list(grouped.values())
+
+
+def _render_citations(citations: list[dict[str, Any]]) -> None:
+    for entry in _group_citations(citations):
+        refs = "".join(f"[{i}]" for i in entry["indices"])
+        page = entry["page"]
+        if entry["url"]:
+            st.markdown(f"- **{refs}** [{entry['label']}]({entry['url']})")
+        else:
+            st.markdown(f"- **{refs}** {entry['label']}")
+        detail = " · ".join(part for part in (page, entry["snippet"]) if part)
+        if detail:
+            st.caption(detail)
+
+
 def render_chat_page(db_manager: Any, chat_manager: Any) -> None:
     settings = get_settings()
     col1, col2 = st.columns([0.8, 3.2], gap="medium")
@@ -176,20 +210,23 @@ def render_chat_page(db_manager: Any, chat_manager: Any) -> None:
                     st.write(message["user_message"])
                 with st.chat_message("assistant"):
                     st.markdown(message["assistant_response"])
+                    if message.get("citations"):
+                        with st.expander("📚 Sources & Citations", expanded=False):
+                            _render_citations(message["citations"])
 
             if st.session_state.get("last_agent_trace"):
                 render_agent_trace(st.session_state.last_agent_trace)
 
-            if st.session_state.get("last_citations"):
+            # Live citations belong to whatever was just asked IN THIS SESSION only.
+            live_citations = (
+                st.session_state.get("last_citations")
+                if st.session_state.get("last_citations_session") == st.session_state.current_session_id
+                else None
+            )
+            last_message_has_citations = bool(current_messages and current_messages[-1].get("citations"))
+            if live_citations and not last_message_has_citations:
                 with st.expander("📚 Sources & Citations", expanded=False):
-                    for cite in st.session_state.last_citations:
-                        label = cite.get("label", "Source")
-                        url = cite.get("url", "")
-                        idx = cite.get("index", "")
-                        if url:
-                            st.markdown(f"- **[{idx}]** [{label}]({url})")
-                        else:
-                            st.markdown(f"- **[{idx}]** {label}")
+                    _render_citations(live_citations)
 
         prompt = st.chat_input("Ask me about nutrition, recipes, or macros...")
         if not prompt:
@@ -202,6 +239,7 @@ def render_chat_page(db_manager: Any, chat_manager: Any) -> None:
             assistant_response = ""
             st.session_state.last_agent_trace = []
             st.session_state.last_citations = []
+            st.session_state.last_citations_session = st.session_state.current_session_id
             try:
                 current_mode = "General"
                 for s in st.session_state.chat_sessions or []:
@@ -267,5 +305,6 @@ def render_chat_page(db_manager: Any, chat_manager: Any) -> None:
                 st.session_state.user_data["id"],
                 prompt,
                 assistant_response,
+                citations=st.session_state.get("last_citations") or [],
             )
             st.rerun()
