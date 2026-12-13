@@ -5,6 +5,7 @@ Nutrion is a modular, full-stack AI nutrition assistant built with **Streamlit**
 ## Features
 
 - **Personalized Nutrition Plan**: Generates daily calorie/macro targets and meal suggestions via Google Gemini, OpenRouter, OpenAI, or Mistral, with a deterministic Mifflin-St Jeor TDEE fallback when no LLM key is set.
+  - **Compliance gate** (`nutrion/compliance.py`): every plan — LLM or deterministic — is checked before display. Hard rules (allergen exclusion, diet compliance, macro/energy consistency, nutrient ceilings), weighted soft scores, justification coverage `J(a)`, greedy minimal-edit repair, and an abstain path that substitutes the deterministic plan when constraints cannot be satisfied.
 - **Ask Anything — Hybrid RAG, Personal Coach & Agent**:
   - **General RAG**: Grounded Q&A over WHO, Harvard Nutrition Source, and local nutrition references using Supabase **Hybrid RRF** search (`pgvector` dense + PostgreSQL `tsvector` full-text), optional HTTP reranking, and inline numbered citations (`[1], [2]`) with a collapsible **Sources & Citations** panel.
   - **User Coach**: Personalizes grounded RAG responses using the user's saved profile (allergies, goals, health metrics, and macro targets).

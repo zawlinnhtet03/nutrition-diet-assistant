@@ -116,10 +116,32 @@ def render_plan_page(db_manager: Any) -> None:
     if plan_json is not None:
         required = ("calories", "protein_g", "carbs_g", "fats_g", "meals")
         if isinstance(plan_json, dict) and all(k in plan_json for k in required):
-            if plan_json.get("source") == "deterministic_fallback":
+            compliance = plan_json.get("compliance") or {}
+            if compliance.get("abstained"):
+                st.warning(
+                    "The generated plan failed the safety gate and was replaced by the deterministic "
+                    "plan. " + str(compliance.get("abstain_reason") or "")
+                )
+            elif plan_json.get("source") == "deterministic_fallback":
                 st.info("Generated using Mifflin-St Jeor deterministic calculator (no LLM key configured).")
+            elif compliance.get("passed"):
+                st.success("Personalized plan generated and passed the compliance gate.")
             else:
-                st.success("Personalized plan generated.")
+                st.warning("Plan generated, but the compliance gate did not fully pass. See details below.")
+
+            if compliance:
+                with st.expander("🛡️ Compliance check", expanded=not compliance.get("passed", True)):
+                    soft = (compliance.get("soft") or {}).get("S_soft", 0.0)
+                    justification = (compliance.get("justification") or {}).get("J", 0.0)
+                    st.markdown(
+                        f"- **Gate:** {'PASS' if compliance.get('passed') else 'FAIL'} "
+                        f"| **S_soft:** {soft} | **J(a):** {justification} "
+                        f"| **Repair steps:** {compliance.get('iterations', 0)}"
+                    )
+                    for failure in compliance.get("hard_failures") or []:
+                        st.markdown(f"- ❌ **{failure.get('rule')}** — {failure.get('detail')}")
+                    for repair in compliance.get("repairs") or []:
+                        st.markdown(f"- 🛠️ {repair}")
 
             st.markdown("### 📋 Suggested Plan")
             st.markdown(f"- **Calories:** {plan_json.get('calories')} kcal")
