@@ -27,6 +27,9 @@ data_ingestion:
       path: "./data/pdfs/"
 
     - type: "pdf"
+      path: "./data/guidelines/"
+
+    - type: "pdf"
       path: "./data/compliance/"
 
     # - type: "markdown"
