@@ -257,13 +257,23 @@ class NutriNetVision:
         return " | ".join(tips) if tips else "Balanced choice"
 
     def analyze_image(self, image: Image.Image) -> list[dict[str, Any]]:
+        import time
+
+        start = time.perf_counter()
         food_name, confidence = self.classify_food(image)
         portion = self.estimate_portion(image)
+        top_k = self.classify_topk(image, k=3)
+        logger.info(
+            "Food-101 inference | pred=%s | conf=%.1f%% | latency_ms=%.1f",
+            food_name,
+            confidence * 100.0,
+            (time.perf_counter() - start) * 1000.0,
+        )
         return [
             {
                 "name": food_name,
                 "confidence": confidence,
                 "portion": portion,
-                "top_k": self.classify_topk(image, k=3),
+                "top_k": top_k,
             }
         ]

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from typing import Any
 
 from nutrion.config import get_logger, get_settings
@@ -153,16 +154,25 @@ def get_plan_json(fields: dict[str, Any], model: str | None = None) -> dict[str,
     )
     prompt = PROMPT_TMPL.format(instruction=constrained_instruction, user_input=user_input)
 
-    if settings.openrouter_api_key or settings.google_api_key:
+    start = time.perf_counter()
+    if settings.openrouter_api_key or settings.google_api_key or settings.openai_api_key:
         try:
-            from nutrion.rag.llm_model import get_llm
+            from nutrion.rag.llm_model import get_llm, resolve_llm_provider
 
+            provider = resolve_llm_provider()
             chosen_model = model or settings.plan_llm_model or settings.llm_model
-            llm = get_llm(model_name=chosen_model)
+            llm = get_llm(model_name=chosen_model, provider=provider)
             resp = llm.invoke(prompt)
             content = getattr(resp, "content", None) or str(resp)
             parsed = _extract_json(content)
             if parsed is not None:
+                logger.info(
+                    "Plan generated | provider=%s | model=%s | calories=%s | latency_ms=%.1f",
+                    provider,
+                    getattr(llm, "model", getattr(llm, "model_name", chosen_model)),
+                    parsed.get("calories"),
+                    (time.perf_counter() - start) * 1000.0,
+                )
                 return parsed
             logger.warning("LLM returned non-JSON plan output; falling back.")
         except Exception as exc:
@@ -181,9 +191,21 @@ def get_plan_json(fields: dict[str, Any], model: str | None = None) -> dict[str,
             content = resp.choices[0].message.content
             parsed = _extract_json(content)
             if parsed is not None:
+                logger.info(
+                    "Plan generated | provider=mistral | model=%s | calories=%s | latency_ms=%.1f",
+                    chosen_mistral,
+                    parsed.get("calories"),
+                    (time.perf_counter() - start) * 1000.0,
+                )
                 return parsed
             return {"raw": content}
         except Exception as exc:
             logger.warning("Mistral plan generation failed: %s", exc)
 
-    return _deterministic_plan(fields)
+    plan = _deterministic_plan(fields)
+    logger.info(
+        "Plan generated | provider=deterministic_fallback | calories=%s | latency_ms=%.1f",
+        plan.get("calories"),
+        (time.perf_counter() - start) * 1000.0,
+    )
+    return plan

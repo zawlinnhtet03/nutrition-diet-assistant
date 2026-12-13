@@ -78,6 +78,16 @@ def render_app() -> None:
         <style>
           input[type="password"]::-ms-reveal,
           input[type="password"]::-ms-clear { display: none; }
+          [data-testid="stMain"] [data-testid="stTabs"] div:has(> [data-testid="stTab"]) {
+            width: 100% !important;
+            display: flex !important;
+            justify-content: space-between !important;
+          }
+          [data-testid="stMain"] [data-testid="stTab"] {
+            flex: 1 1 0% !important;
+            justify-content: center !important;
+            text-align: center !important;
+          }
         </style>
         """,
         unsafe_allow_html=True,

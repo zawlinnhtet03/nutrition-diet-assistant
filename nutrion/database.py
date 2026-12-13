@@ -232,6 +232,7 @@ class DatabaseManager:
                         "created_at": now_iso,
                     }
                 ).execute()
+                logger.info("Meal log saved | backend=supabase | meal_id=%s", meal_log_id)
                 return meal_log_id
 
             if self.engine:
@@ -657,6 +658,7 @@ class DatabaseManager:
                     },
                     on_conflict="user_id",
                 ).execute()
+                logger.info("User preferences saved | backend=supabase | user_id=%s", user_id)
                 return True
 
             if self.engine:

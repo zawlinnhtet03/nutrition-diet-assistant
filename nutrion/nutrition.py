@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import random
 import re
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -285,12 +286,14 @@ def extract_ingredients_free_text(text: str) -> dict[str, Any]:
     if not text:
         return {"items": [], "notes": ""}
 
+    start = time.perf_counter()
     settings = get_settings()
-    has_llm_creds = bool(settings.openrouter_api_key or settings.google_api_key)
+    has_llm_creds = bool(settings.openrouter_api_key or settings.google_api_key or settings.openai_api_key)
     if has_llm_creds:
         try:
-            from nutrion.rag.llm_model import get_llm
+            from nutrion.rag.llm_model import get_llm, resolve_llm_provider
 
+            provider = resolve_llm_provider()
             schema_hint = (
                 "Return ONLY JSON with this exact shape: "
                 '{"items":[{"name":string,"quantity":number,"unit":string}],"notes":string}. '
@@ -311,7 +314,7 @@ def extract_ingredients_free_text(text: str) -> dict[str, Any]:
                 + f"Extract foods with quantities/units from the text below.\n\nTEXT:\n{text}\n\n{schema_hint}"
             )
             model_name = settings.extract_llm_model or settings.llm_model
-            llm = get_llm(model_name=model_name)
+            llm = get_llm(model_name=model_name, provider=provider)
             resp = llm.invoke(prompt)
             content = getattr(resp, "content", None) or str(resp)
             try:
@@ -331,11 +334,23 @@ def extract_ingredients_free_text(text: str) -> dict[str, Any]:
                 unit = str((item or {}).get("unit", "g")).strip() or "g"
                 if name and qty > 0:
                     cleaned.append({"name": name, "quantity": qty, "unit": unit})
+            logger.info(
+                "Meal text parsed | provider=%s | items=%d | latency_ms=%.1f",
+                provider,
+                len(cleaned),
+                (time.perf_counter() - start) * 1000.0,
+            )
             return {"items": cleaned, "notes": data.get("notes", "llm") if isinstance(data, dict) else "llm"}
         except Exception as exc:
             logger.warning("LLM ingredient extraction failed; using rule-based fallback: %s", exc)
 
-    return _deterministic_extract(text)
+    res = _deterministic_extract(text)
+    logger.info(
+        "Meal text parsed | provider=rules | items=%d | latency_ms=%.1f",
+        len(res.get("items", [])),
+        (time.perf_counter() - start) * 1000.0,
+    )
+    return res
 
 
 def _fdc_search(name: str, api_key: str) -> dict[str, Any]:
@@ -459,4 +474,13 @@ def compute_nutrition(items: list[dict[str, Any]], allow_local_fallback: bool = 
             details.append({"item": item, "nutrients": nutrients, "fdcId": source_id})
 
     totals = {k: round(v, 2) for k, v in totals.items()}
+    fdc_hits = sum(1 for d in details if d.get("fdcId") not in (None, "local_fallback"))
+    local_hits = sum(1 for d in details if d.get("fdcId") == "local_fallback")
+    logger.info(
+        "Nutrition computed | items=%d | usda_fdc=%d | local_fallback=%d | calories=%.1f",
+        len(items),
+        fdc_hits,
+        local_hits,
+        totals["calories"],
+    )
     return {"totals": totals, "details": details}

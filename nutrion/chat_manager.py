@@ -85,6 +85,7 @@ class ChatManager:
                         "updated_at": now_iso,
                     }
                 ).execute()
+                logger.info("Chat session created | backend=supabase | mode=%s | id=%s", cat, session_id)
                 return session_id
             except Exception as exc:
                 logger.exception("Failed to create chat session (Supabase): %s", exc)

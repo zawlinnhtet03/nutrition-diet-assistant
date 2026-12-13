@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import sys
 from collections.abc import Sequence
@@ -9,9 +10,10 @@ from pathlib import Path
 
 
 def _app_script() -> Path:
-    import app
-
-    return Path(app.__file__).resolve()
+    spec = importlib.util.find_spec("app")
+    if spec and spec.origin:
+        return Path(spec.origin).resolve()
+    return Path(__file__).resolve().parent.parent / "app.py"
 
 
 def main(argv: Sequence[str] | None = None) -> int:

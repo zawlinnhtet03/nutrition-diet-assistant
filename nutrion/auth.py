@@ -220,6 +220,7 @@ class AuthManager:
                             )
                             if existing:
                                 row = existing[0]
+                                logger.info("User login ok | backend=supabase | user_id=%s", user_id)
                                 return {
                                     "id": str(row["id"]),
                                     "email": row.get("email") or user_email,
@@ -228,6 +229,7 @@ class AuthManager:
                             self._upsert_user_profile(user_id, user_email, default_name)
                         except Exception as exc:
                             logger.warning("Profile sync failed after login: %s", exc)
+                        logger.info("User login ok | backend=supabase | user_id=%s", user_id)
                         return {
                             "id": user_id,
                             "email": user_email,
