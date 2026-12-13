@@ -36,13 +36,18 @@ def format_citations(documents: list[Document]) -> tuple[str, list[dict[str, str
             or meta.get("url")
             or f"Document {idx}"
         )
-        raw_str = str(raw_source)
+        raw_str = " ".join(str(raw_source).split())
         label = (
             Path(raw_str).name
             if "/" in raw_str and not raw_str.startswith("http")
             else raw_str
         )
-        url = str(meta.get("url") or meta.get("source_url") or "")
+        source_val = str(meta.get("source") or "")
+        url = str(
+            meta.get("url")
+            or meta.get("source_url")
+            or (source_val if source_val.startswith("http") else "")
+        ).strip()
         snippet = (doc.page_content or "").strip()
         context_blocks.append(f"[{idx}] Source: {label}\n{snippet}")
         citations.append({"index": str(idx), "label": label, "url": url})

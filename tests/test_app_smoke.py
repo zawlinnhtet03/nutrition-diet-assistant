@@ -42,6 +42,6 @@ def test_app_authenticated_tabs_render_cleanly(monkeypatch):
 
     assert not at.exception, [e.value for e in at.exception]
     headers = " ".join(h.value for h in at.header)
-    assert "AI Nutrition Plan" in headers
+    assert "Nutrition Plan" in headers
     assert "Meal Analyzer" in headers
     assert "Nutrition Dashboard" in headers

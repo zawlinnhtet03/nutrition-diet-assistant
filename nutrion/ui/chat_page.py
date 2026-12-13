@@ -34,7 +34,8 @@ def render_chat_page(db_manager: Any, chat_manager: Any) -> None:
             st.session_state.chat_mode = "General"
         st.radio(
             "Mode",
-            options=["General", "User Coach", "Agent"],
+            # options=["General", "User Coach", "Agent"],
+            options=["General", "User Coach"],
             horizontal=True,
             key="chat_mode",
         )
@@ -124,7 +125,7 @@ def render_chat_page(db_manager: Any, chat_manager: Any) -> None:
             st.info("No chat sessions yet. Start a new chat!")
 
     with col2:
-        st.subheader("Nutrion AI Chat Assistant")
+        st.subheader("Nutrion Chat Assistant")
         st.caption("Ask anything about nutrition, meals, or health goals.")
 
         if settings.disable_rag:
@@ -167,25 +168,28 @@ def render_chat_page(db_manager: Any, chat_manager: Any) -> None:
             st.session_state.current_session_id,
             st.session_state.user_data["id"] if st.session_state.user_data else None,
         )
-        for message in current_messages:
-            with st.chat_message("user"):
-                st.write(message["user_message"])
-            with st.chat_message("assistant"):
-                st.markdown(message["assistant_response"])
+        with st.container(height=480, border=True):
+            if not current_messages:
+                st.caption("Ask a nutrition question below to start this conversation.")
+            for message in current_messages:
+                with st.chat_message("user"):
+                    st.write(message["user_message"])
+                with st.chat_message("assistant"):
+                    st.markdown(message["assistant_response"])
 
-        if st.session_state.get("last_agent_trace"):
-            render_agent_trace(st.session_state.last_agent_trace)
+            if st.session_state.get("last_agent_trace"):
+                render_agent_trace(st.session_state.last_agent_trace)
 
-        if st.session_state.get("last_citations"):
-            with st.expander("📚 Sources & Citations", expanded=False):
-                for cite in st.session_state.last_citations:
-                    label = cite.get("label", "Source")
-                    url = cite.get("url", "")
-                    idx = cite.get("index", "")
-                    if url:
-                        st.markdown(f"- **[{idx}]** [{label}]({url})")
-                    else:
-                        st.markdown(f"- **[{idx}]** {label}")
+            if st.session_state.get("last_citations"):
+                with st.expander("📚 Sources & Citations", expanded=False):
+                    for cite in st.session_state.last_citations:
+                        label = cite.get("label", "Source")
+                        url = cite.get("url", "")
+                        idx = cite.get("index", "")
+                        if url:
+                            st.markdown(f"- **[{idx}]** [{label}]({url})")
+                        else:
+                            st.markdown(f"- **[{idx}]** {label}")
 
         prompt = st.chat_input("Ask me about nutrition, recipes, or macros...")
         if not prompt:
@@ -214,6 +218,11 @@ def render_chat_page(db_manager: Any, chat_manager: Any) -> None:
                     agent_out = run_agent(agent, prompt)
                     assistant_response = agent_out.get("answer") or ""
                     st.session_state.last_agent_trace = agent_out.get("trace") or []
+                    for step in st.session_state.last_agent_trace:
+                        cites = (step.get("result_meta") or {}).get("citations")
+                        if cites:
+                            st.session_state.last_citations = cites
+                            break
                     if not assistant_response:
                         assistant_response = (
                             "No knowledge-base sources matched this query. Try asking a macro calculation "

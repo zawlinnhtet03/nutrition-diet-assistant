@@ -187,7 +187,7 @@ def render_app() -> None:
             """
             <div style="text-align: center;">
                 <h3>🍚 <b>Nutrion: Smart Nutrition and Diet Assistant</b> 🥗</h3>
-                <p style="font-size: 15px; color: #666;">Your personal nutrition companion powered by AI</p>
+                <p style="font-size: 15px; color: #666;">Your personal nutrition companion</p>
             </div>
             """,
             unsafe_allow_html=True,
@@ -212,36 +212,56 @@ def render_app() -> None:
             render_dashboard_page(db_manager)
     else:
         st.markdown(
-            """
-            <div style="text-align: center; padding: 40px 20px;">
-                <h2>🍚 <b>Welcome to Nutrion</b> 🥗</h2>
-                <h4>Smart Nutrition and Diet Assistant</h4>
-                <p style="font-size: 15px; color: #666; margin: 20px 0;">
-                    Your personal AI-powered nutrition companion for healthier eating habits
-                </p>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-        _, col2, _ = st.columns([1, 2, 1])
-        with col2:
-            st.markdown(
-                """
-                <div style="background: linear-gradient(90deg, #667eea 0%, #764ba2 100%); padding: 20px; border-radius: 10px; color: white;">
-                    <div style="text-align:center;"><h4>✨ Features</h4></div>
-                    <p>
-                        🧠 Ask Anything: General RAG, Personal User Coach, and Agent with execution trace<br><br>
-                        ⚖️ Personalized Plan: Daily macros and meal suggestions from your profile<br><br>
-                        🍽️ Meal Analyzer: Free-text parsing or Food-101 photo classification + nutrition lookup<br><br>
-                        📊 Dashboard: Today's intake vs targets and macro breakdown<br><br>
-                        🔐 Secure &amp; Personal: Supabase Auth or local demo mode
-                    </p>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-            st.markdown(
-                "### 🚀 Get Started\n**Log in or sign up using the sidebar to access all features.**"
-            )
-        st.markdown("---")
-        st.caption("Nutrion · Powered by AI")
+                    """
+                    <style>
+                    .nutrion-hero-wrap {
+                        min-height: 75vh;
+                        display: flex;
+                        flex-direction: column;
+                        align-items: center;
+                        justify-content: center;
+                        text-align: center;
+                        padding: 20px;
+                    }
+                    .nutrion-hero-wrap h2,
+                    .nutrion-hero-wrap h4,
+                    .nutrion-hero-wrap p {
+                        text-align: center;
+                        width: 100%;
+                        margin-left: auto;
+                        margin-right: auto;
+                        padding: 0;
+                    }
+                    </style>
+                    <div class="nutrion-hero-wrap">
+                        <h2 style="margin-top: 0; margin-bottom: 8px;">🍚 <b>Welcome to Nutrion</b> 🥗</h2>
+                        <h4 style="margin-top: 0; margin-bottom: 16px;">Smart Nutrition and Diet Assistant</h4>
+                        <p style="font-size: 15px; color: #666; margin-top: 0; margin-bottom: 0;">
+                            Your personal AI-powered nutrition companion for healthier eating habits
+                        </p>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+        # _, col2, _ = st.columns([1, 2, 1])
+        # with col2:
+        #     st.markdown(
+        #         """
+        #         <div style="background: linear-gradient(90deg, #667eea 0%, #764ba2 100%); padding: 20px; border-radius: 10px; color: white;">
+        #             <div style="text-align:center;"><h4>✨ Features</h4></div>
+        #             <p>
+        #                 🧠 Ask Anything: General RAG, Personal User Coach, and Agent with execution trace<br><br>
+        #                 ⚖️ Personalized Plan: Daily macros and meal suggestions from your profile<br><br>
+        #                 🍽️ Meal Analyzer: Free-text parsing or Food-101 photo classification + nutrition lookup<br><br>
+        #                 📊 Dashboard: Today's intake vs targets and macro breakdown<br><br>
+        #                 🔐 Secure &amp; Personal: Supabase Auth or local demo mode
+        #             </p>
+        #         </div>
+        #         """,
+        #         unsafe_allow_html=True,
+        #     )
+        #     st.markdown(
+        #         "### 🚀 Get Started\n**Log in or sign up using the sidebar to access all features.**"
+        #     )
+        # st.markdown("---")
+        # st.caption("Nutrion · Powered by AI")

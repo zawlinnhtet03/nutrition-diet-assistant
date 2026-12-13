@@ -107,7 +107,9 @@ class AgentOrchestrator:
                         "type": "action",
                         "tool": out.get("tool"),
                         "result_meta": {
-                            k: v for k, v in res_dict.items() if k in ("k", "source_count", "confidence")
+                            k: v
+                            for k, v in res_dict.items()
+                            if k in ("k", "source_count", "confidence", "citations")
                         },
                     }
                 )

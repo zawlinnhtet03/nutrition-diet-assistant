@@ -13,10 +13,12 @@ def make_retrieval_tool(qa_chain: Any) -> Callable[..., dict[str, Any]]:
             if isinstance(result, dict):
                 text = result.get("result") or result.get("answer") or ""
                 sources = result.get("source_documents") or []
+                citations = result.get("citations") or []
             else:
                 text = str(result)
                 sources = []
-            return {"text": text, "source_count": len(sources)}
+                citations = []
+            return {"text": text, "source_count": len(sources), "citations": citations}
         except Exception as exc:
             return {"text": f"Retrieval error: {exc}", "source_count": 0}
 

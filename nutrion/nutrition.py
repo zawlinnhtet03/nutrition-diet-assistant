@@ -357,10 +357,10 @@ def _fdc_search(name: str, api_key: str) -> dict[str, Any]:
     if not api_key:
         return {}
     try:
-        response = httpx.get(
+        response = httpx.post(
             "https://api.nal.usda.gov/fdc/v1/foods/search",
-            params={
-                "api_key": api_key,
+            params={"api_key": api_key},
+            json={
                 "query": name,
                 "pageSize": 5,
                 "dataType": ["Survey (FNDDS)", "SR Legacy", "Branded"],
@@ -373,7 +373,13 @@ def _fdc_search(name: str, api_key: str) -> dict[str, Any]:
             return {}
         return max(foods, key=lambda f: float(f.get("score", 0)))
     except Exception as exc:
-        logger.warning("USDA FDC search failed for '%s': %s", name, exc)
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+        logger.warning(
+            "USDA FDC search failed for '%s' (status=%s, err=%s)",
+            name,
+            status,
+            type(exc).__name__,
+        )
         return {}
 
 

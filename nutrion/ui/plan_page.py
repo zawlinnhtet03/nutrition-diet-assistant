@@ -11,7 +11,7 @@ from nutrion.ui.compat import stretch_kwargs
 
 
 def render_plan_page(db_manager: Any) -> None:
-    st.header("⚖️ AI Nutrition Plan")
+    st.header("⚖️ Nutrition Plan")
     st.markdown("Fill in your details to generate a personalized daily nutrition plan.")
 
     st.markdown("### 👤 Personal Information")
@@ -94,62 +94,72 @@ def render_plan_page(db_manager: Any) -> None:
         "Blood_Sugar_Level": blood_sugar or "",
     }
 
-    save_col, _ = st.columns([1, 3])
-    with save_col:
-        save_prefs = st.button("💾 Save Data", **stretch_kwargs())
-    if save_prefs:
-        if not st.session_state.user_data:
-            st.error("Please log in to save preferences.")
-        else:
-            prefs = dict(fields)
-            macros = st.session_state.get("plan_macros")
-            if isinstance(macros, dict):
-                prefs["Plan_Macros"] = macros
-            if db_manager.save_user_preferences(st.session_state.user_data["id"], prefs):
-                st.success("Profile and targets saved.")
-            else:
-                st.error("Failed to save preferences.")
-
     st.divider()
 
     if st.button("✨ Generate Plan", type="primary"):
         with st.spinner("Generating personalized plan..."):
             try:
                 plan_json = get_plan_json(fields)
+                st.session_state.generated_plan = plan_json
                 required = ("calories", "protein_g", "carbs_g", "fats_g", "meals")
                 if isinstance(plan_json, dict) and all(k in plan_json for k in required):
-                    if plan_json.get("source") == "deterministic_fallback":
-                        st.info("Generated using Mifflin-St Jeor deterministic calculator (no LLM key configured).")
-                    else:
-                        st.success("Personalized plan generated.")
-
-                    st.markdown("### 📋 Suggested Plan")
-                    st.markdown(f"- **Calories:** {plan_json.get('calories')} kcal")
-                    st.markdown(f"- **Protein:** {plan_json.get('protein_g')} g")
-                    st.markdown(f"- **Carbs:** {plan_json.get('carbs_g')} g")
-                    st.markdown(f"- **Fats:** {plan_json.get('fats_g')} g")
-
                     st.session_state.plan_macros = {
                         "calories": plan_json.get("calories"),
                         "protein_g": plan_json.get("protein_g"),
                         "carbs_g": plan_json.get("carbs_g"),
                         "fat_g": plan_json.get("fats_g"),
                     }
-
-                    meals = plan_json.get("meals") or {}
-                    if isinstance(meals, dict):
-                        st.markdown("#### Meals")
-                        st.markdown(f"- **Breakfast:** {meals.get('breakfast', '-')}")
-                        st.markdown(f"- **Lunch:** {meals.get('lunch', '-')}")
-                        st.markdown(f"- **Snack:** {meals.get('snack', '-')}")
-                        st.markdown(f"- **Dinner:** {meals.get('dinner', '-')}")
-
-                    notes = plan_json.get("notes")
-                    if notes:
-                        st.markdown("#### Notes")
-                        st.markdown(notes)
-                else:
-                    st.warning("Model did not return structured JSON. Showing raw output.")
-                    st.write(plan_json)
             except Exception as exc:
                 st.error(f"Plan generation failed: {exc}")
+
+    plan_json = st.session_state.get("generated_plan")
+    if plan_json is not None:
+        required = ("calories", "protein_g", "carbs_g", "fats_g", "meals")
+        if isinstance(plan_json, dict) and all(k in plan_json for k in required):
+            if plan_json.get("source") == "deterministic_fallback":
+                st.info("Generated using Mifflin-St Jeor deterministic calculator (no LLM key configured).")
+            else:
+                st.success("Personalized plan generated.")
+
+            st.markdown("### 📋 Suggested Plan")
+            st.markdown(f"- **Calories:** {plan_json.get('calories')} kcal")
+            st.markdown(f"- **Protein:** {plan_json.get('protein_g')} g")
+            st.markdown(f"- **Carbs:** {plan_json.get('carbs_g')} g")
+            st.markdown(f"- **Fats:** {plan_json.get('fats_g')} g")
+
+            meals = plan_json.get("meals") or {}
+            if isinstance(meals, dict):
+                st.markdown("#### Meals")
+                st.markdown(f"- **Breakfast:** {meals.get('breakfast', '-')}")
+                st.markdown(f"- **Lunch:** {meals.get('lunch', '-')}")
+                st.markdown(f"- **Snack:** {meals.get('snack', '-')}")
+                st.markdown(f"- **Dinner:** {meals.get('dinner', '-')}")
+
+            notes = plan_json.get("notes")
+            if notes:
+                st.markdown("#### Notes")
+                st.markdown(notes)
+
+            st.divider()
+            st.info(
+                "Save your profile and generated plan so **User Coach** chat can personalize advice "
+                "and the **Nutrition Dashboard** can track your daily targets."
+            )
+            save_col, _ = st.columns([1, 3])
+            with save_col:
+                save_prefs = st.button("💾 Save Data", **stretch_kwargs())
+            if save_prefs:
+                if not st.session_state.user_data:
+                    st.error("Please log in to save preferences.")
+                else:
+                    prefs = dict(fields)
+                    macros = st.session_state.get("plan_macros")
+                    if isinstance(macros, dict):
+                        prefs["Plan_Macros"] = macros
+                    if db_manager.save_user_preferences(st.session_state.user_data["id"], prefs):
+                        st.success("Profile and targets saved for User Coach and Nutrition Dashboard.")
+                    else:
+                        st.error("Failed to save preferences.")
+        else:
+            st.warning("Model did not return structured JSON. Showing raw output.")
+            st.write(plan_json)
