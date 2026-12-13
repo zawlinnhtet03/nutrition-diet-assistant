@@ -62,3 +62,5 @@ rag/chroma_db/
 agent-base/
 api_test.py
 kaggle-5days-ai/
+
+docs/

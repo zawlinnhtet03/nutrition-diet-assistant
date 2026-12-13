@@ -130,6 +130,10 @@ class AuthManager:
                         }
                     )
                     if response.user:
+                        session = getattr(response, "session", None)
+                        access_token = getattr(session, "access_token", None)
+                        if access_token:
+                            self.supabase.postgrest.auth(access_token)
                         user_id = str(response.user.id)
                         user_email = response.user.email or email
                         self._upsert_user_profile(user_id, user_email, full_name)
@@ -193,6 +197,10 @@ class AuthManager:
                         {"email": email, "password": password}
                     )
                     if response.user:
+                        session = getattr(response, "session", None)
+                        access_token = getattr(session, "access_token", None)
+                        if access_token:
+                            self.supabase.postgrest.auth(access_token)
                         user_id = str(response.user.id)
                         user_email = response.user.email or email
                         meta = getattr(response.user, "user_metadata", None) or {}
@@ -200,22 +208,26 @@ class AuthManager:
                             meta.get("full_name")
                             or (user_email.split("@")[0] if user_email else "User")
                         )
-                        if self.engine:
-                            try:
-                                with self.engine.connect() as conn:
-                                    row = conn.execute(
-                                        text("SELECT id, email, full_name FROM users WHERE id = :uid"),
-                                        {"uid": user_id},
-                                    ).fetchone()
-                                    if row:
-                                        return {
-                                            "id": str(row[0]),
-                                            "email": row[1],
-                                            "full_name": row[2],
-                                        }
-                                self._upsert_user_profile(user_id, user_email, default_name)
-                            except Exception as exc:
-                                logger.warning("Profile lookup failed after login: %s", exc)
+                        try:
+                            existing = (
+                                self.supabase.table("users")
+                                .select("id, email, full_name")
+                                .eq("id", user_id)
+                                .limit(1)
+                                .execute()
+                                .data
+                                or []
+                            )
+                            if existing:
+                                row = existing[0]
+                                return {
+                                    "id": str(row["id"]),
+                                    "email": row.get("email") or user_email,
+                                    "full_name": row.get("full_name") or default_name,
+                                }
+                            self._upsert_user_profile(user_id, user_email, default_name)
+                        except Exception as exc:
+                            logger.warning("Profile sync failed after login: %s", exc)
                         return {
                             "id": user_id,
                             "email": user_email,
