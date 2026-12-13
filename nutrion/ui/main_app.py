@@ -55,12 +55,17 @@ def _init_session_state() -> None:
         if key not in st.session_state:
             st.session_state[key] = val
 
-    if "db_manager" not in st.session_state:
-        st.session_state.db_manager = DatabaseManager()
     if "auth_manager" not in st.session_state:
-        st.session_state.auth_manager = AuthManager(db_manager=st.session_state.db_manager)
+        st.session_state.auth_manager = AuthManager()
+    if "db_manager" not in st.session_state:
+        st.session_state.db_manager = DatabaseManager(
+            supabase_client=st.session_state.auth_manager.supabase
+        )
+        st.session_state.auth_manager.db = st.session_state.db_manager
     if "chat_manager" not in st.session_state:
-        st.session_state.chat_manager = ChatManager()
+        st.session_state.chat_manager = ChatManager(
+            supabase_client=st.session_state.auth_manager.supabase
+        )
 
 
 def render_app() -> None:
@@ -156,6 +161,7 @@ def render_app() -> None:
             )
             st.success(f"Welcome, {user_name}!")
             if st.button("Logout", **stretch_kwargs()):
+                auth_manager.logout()
                 st.session_state.authenticated = False
                 st.session_state.user_data = None
                 st.session_state.chat_messages = []

@@ -1,4 +1,4 @@
-"""Database manager supporting PostgreSQL (SQLAlchemy) and Streamlit session-state fallback."""
+"""Database manager: Supabase REST API (RLS-native) -> SQLAlchemy -> session-state fallback."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from typing import Any
 
 import streamlit as st
 from sqlalchemy import create_engine, text
+from supabase import Client, create_client
 
 from nutrion.config import get_logger, get_settings
 
@@ -32,14 +33,46 @@ def _parse_iso_datetime(value: Any) -> datetime | None:
 
 
 class DatabaseManager:
-    def __init__(self, database_url: str | None = None):
+    def __init__(
+        self,
+        database_url: str | None = None,
+        supabase_client: Client | None = None,
+    ):
         settings = get_settings()
+        self.supabase: Client | None = supabase_client
         self.database_url = database_url if database_url is not None else settings.database_url
-        if self.database_url:
-            self.engine = create_engine(self.database_url)
-        else:
-            self.engine = None
+        self.engine = None
+
+        # Auto-init Supabase client when no explicit database_url override was passed
+        if (
+            self.supabase is None
+            and database_url is None
+            and settings.supabase_url
+            and settings.supabase_public_key
+        ):
+            try:
+                self.supabase = create_client(settings.supabase_url, settings.supabase_public_key)
+            except Exception as exc:
+                logger.warning("Could not initialize Supabase DB client: %s", exc)
+                self.supabase = None
+
+        if self.supabase is None and self.database_url:
+            try:
+                self.engine = create_engine(self.database_url)
+            except Exception as exc:
+                logger.warning("SQLAlchemy engine unavailable (%s); using session fallback", exc)
+                self.engine = None
+
+        if self.supabase is None and self.engine is None:
             self._ensure_session_tables()
+
+    @property
+    def backend_name(self) -> str:
+        if self.supabase is not None:
+            return "supabase"
+        if self.engine is not None:
+            return "sqlalchemy"
+        return "session_state"
 
     @staticmethod
     def _ensure_session_tables() -> None:
@@ -56,6 +89,21 @@ class DatabaseManager:
         self, user_id: str, user_message: str, assistant_response: str, session_id: str
     ) -> bool:
         try:
+            now_iso = _utc_now().isoformat()
+            row_id = str(uuid.uuid4())
+            if self.supabase is not None:
+                self.supabase.table("chat_history").insert(
+                    {
+                        "id": row_id,
+                        "user_id": user_id,
+                        "user_message": user_message,
+                        "assistant_response": assistant_response,
+                        "session_id": session_id,
+                        "created_at": now_iso,
+                    }
+                ).execute()
+                return True
+
             if self.engine:
                 with self.engine.connect() as conn:
                     conn.execute(
@@ -66,7 +114,7 @@ class DatabaseManager:
                             """
                         ),
                         {
-                            "id": str(uuid.uuid4()),
+                            "id": row_id,
                             "user_id": user_id,
                             "user_message": user_message,
                             "assistant_response": assistant_response,
@@ -79,12 +127,12 @@ class DatabaseManager:
             self._ensure_session_tables()
             st.session_state.chat_history.append(
                 {
-                    "id": str(uuid.uuid4()),
+                    "id": row_id,
                     "user_id": user_id,
                     "user_message": user_message,
                     "assistant_response": assistant_response,
                     "session_id": session_id,
-                    "created_at": _utc_now().isoformat(),
+                    "created_at": now_iso,
                 }
             )
             return True
@@ -95,6 +143,27 @@ class DatabaseManager:
 
     def get_chat_history(self, user_id: str, session_id: str | None = None) -> list[dict[str, Any]]:
         try:
+            if self.supabase is not None:
+                query = (
+                    self.supabase.table("chat_history")
+                    .select("id, user_id, user_message, assistant_response, session_id, created_at")
+                    .eq("user_id", user_id)
+                )
+                if session_id:
+                    query = query.eq("session_id", session_id)
+                rows = query.order("created_at", desc=False).execute().data or []
+                return [
+                    {
+                        "id": str(r["id"]),
+                        "user_id": str(r["user_id"]),
+                        "user_message": r.get("user_message", ""),
+                        "assistant_response": r.get("assistant_response", ""),
+                        "session_id": r.get("session_id"),
+                        "created_at": str(r.get("created_at", "")),
+                    }
+                    for r in rows
+                ]
+
             if self.engine:
                 with self.engine.connect() as conn:
                     if session_id:
@@ -150,6 +219,21 @@ class DatabaseManager:
     ) -> str:
         try:
             meal_log_id = str(uuid.uuid4())
+            now_iso = _utc_now().isoformat()
+
+            if self.supabase is not None:
+                self.supabase.table("meal_logs").insert(
+                    {
+                        "id": meal_log_id,
+                        "user_id": user_id,
+                        "meal_description": meal_description,
+                        "meal_time": now_iso,
+                        "image_path": image_path,
+                        "created_at": now_iso,
+                    }
+                ).execute()
+                return meal_log_id
+
             if self.engine:
                 with self.engine.connect() as conn:
                     conn.execute(
@@ -170,7 +254,6 @@ class DatabaseManager:
                     return meal_log_id
 
             self._ensure_session_tables()
-            now_iso = _utc_now().isoformat()
             st.session_state.meal_logs.append(
                 {
                     "id": meal_log_id,
@@ -199,6 +282,26 @@ class DatabaseManager:
         fiber: float = 0.0,
     ) -> bool:
         try:
+            row_id = str(uuid.uuid4())
+            now_iso = _utc_now().isoformat()
+
+            if self.supabase is not None:
+                self.supabase.table("nutrition_analysis").insert(
+                    {
+                        "id": row_id,
+                        "meal_log_id": meal_log_id,
+                        "calories": float(calories),
+                        "protein_g": float(protein),
+                        "carbs_g": float(carbs),
+                        "fat_g": float(fat),
+                        "sugar_g": float(sugar),
+                        "fiber_g": float(fiber),
+                        "recommendation": recommendation,
+                        "created_at": now_iso,
+                    }
+                ).execute()
+                return True
+
             if self.engine:
                 with self.engine.connect() as conn:
                     conn.execute(
@@ -211,7 +314,7 @@ class DatabaseManager:
                             """
                         ),
                         {
-                            "id": str(uuid.uuid4()),
+                            "id": row_id,
                             "meal_log_id": meal_log_id,
                             "calories": calories,
                             "protein_g": protein,
@@ -228,7 +331,7 @@ class DatabaseManager:
             self._ensure_session_tables()
             st.session_state.nutrition_analysis.append(
                 {
-                    "id": str(uuid.uuid4()),
+                    "id": row_id,
                     "meal_log_id": meal_log_id,
                     "calories": float(calories),
                     "protein_g": float(protein),
@@ -237,7 +340,7 @@ class DatabaseManager:
                     "sugar_g": float(sugar),
                     "fiber_g": float(fiber),
                     "recommendation": recommendation,
-                    "created_at": _utc_now().isoformat(),
+                    "created_at": now_iso,
                 }
             )
             return True
@@ -248,6 +351,11 @@ class DatabaseManager:
 
     def delete_meal_log(self, meal_log_id: str) -> bool:
         try:
+            if self.supabase is not None:
+                self.supabase.table("nutrition_analysis").delete().eq("meal_log_id", meal_log_id).execute()
+                self.supabase.table("meal_logs").delete().eq("id", meal_log_id).execute()
+                return True
+
             if self.engine:
                 with self.engine.connect() as conn:
                     conn.execute(
@@ -277,6 +385,27 @@ class DatabaseManager:
     def delete_user_meals_not_today(self, user_id: str, today_iso_date: str) -> bool:
         """Delete meal logs and analyses for `user_id` whose date != `today_iso_date`."""
         try:
+            if self.supabase is not None:
+                rows = (
+                    self.supabase.table("meal_logs")
+                    .select("id, meal_time")
+                    .eq("user_id", user_id)
+                    .execute()
+                    .data
+                    or []
+                )
+                old_ids = []
+                for row in rows:
+                    dt = _parse_iso_datetime(row.get("meal_time"))
+                    if dt is None or dt.date().isoformat() != today_iso_date:
+                        old_ids.append(str(row["id"]))
+                if old_ids:
+                    for start in range(0, len(old_ids), 100):
+                        batch = old_ids[start : start + 100]
+                        self.supabase.table("nutrition_analysis").delete().in_("meal_log_id", batch).execute()
+                        self.supabase.table("meal_logs").delete().in_("id", batch).execute()
+                return True
+
             if self.engine:
                 with self.engine.connect() as conn:
                     conn.execute(
@@ -328,6 +457,29 @@ class DatabaseManager:
 
     def get_user_meal_logs(self, user_id: str, limit: int = 10) -> list[dict[str, Any]]:
         try:
+            if self.supabase is not None:
+                rows = (
+                    self.supabase.table("meal_logs")
+                    .select("id, user_id, meal_description, meal_time, image_path, created_at")
+                    .eq("user_id", user_id)
+                    .order("created_at", desc=True)
+                    .limit(limit)
+                    .execute()
+                    .data
+                    or []
+                )
+                return [
+                    {
+                        "id": str(r["id"]),
+                        "user_id": str(r["user_id"]),
+                        "meal_description": r.get("meal_description", ""),
+                        "meal_time": str(r.get("meal_time", "")),
+                        "image_path": r.get("image_path"),
+                        "created_at": str(r.get("created_at", "")),
+                    }
+                    for r in rows
+                ]
+
             if self.engine:
                 with self.engine.connect() as conn:
                     result = conn.execute(
@@ -369,6 +521,35 @@ class DatabaseManager:
 
     def get_nutrition_analysis_by_meal(self, meal_log_id: str) -> dict[str, Any] | None:
         try:
+            if self.supabase is not None:
+                rows = (
+                    self.supabase.table("nutrition_analysis")
+                    .select(
+                        "id, meal_log_id, calories, protein_g, carbs_g, fat_g, sugar_g, fiber_g, recommendation, created_at"
+                    )
+                    .eq("meal_log_id", meal_log_id)
+                    .order("created_at", desc=True)
+                    .limit(1)
+                    .execute()
+                    .data
+                    or []
+                )
+                if not rows:
+                    return None
+                r = rows[0]
+                return {
+                    "id": str(r["id"]),
+                    "meal_log_id": str(r["meal_log_id"]),
+                    "calories": float(r.get("calories") or 0),
+                    "protein_g": float(r.get("protein_g") or 0),
+                    "carbs_g": float(r.get("carbs_g") or 0),
+                    "fat_g": float(r.get("fat_g") or 0),
+                    "sugar_g": float(r.get("sugar_g") or 0),
+                    "fiber_g": float(r.get("fiber_g") or 0),
+                    "recommendation": r.get("recommendation"),
+                    "created_at": str(r.get("created_at", "")),
+                }
+
             if self.engine:
                 with self.engine.connect() as conn:
                     row = conn.execute(
@@ -467,6 +648,17 @@ class DatabaseManager:
 
     def save_user_preferences(self, user_id: str, preferences: dict[str, Any]) -> bool:
         try:
+            if self.supabase is not None:
+                self.supabase.table("user_preferences").upsert(
+                    {
+                        "user_id": user_id,
+                        "preferences": dict(preferences),
+                        "updated_at": _utc_now().isoformat(),
+                    },
+                    on_conflict="user_id",
+                ).execute()
+                return True
+
             if self.engine:
                 self._ensure_user_preferences_table()
                 with self.engine.connect() as conn:
@@ -494,6 +686,23 @@ class DatabaseManager:
 
     def get_user_preferences(self, user_id: str) -> dict[str, Any]:
         try:
+            if self.supabase is not None:
+                rows = (
+                    self.supabase.table("user_preferences")
+                    .select("preferences")
+                    .eq("user_id", user_id)
+                    .limit(1)
+                    .execute()
+                    .data
+                    or []
+                )
+                if not rows:
+                    return {}
+                prefs = rows[0].get("preferences")
+                if isinstance(prefs, str):
+                    return json.loads(prefs)
+                return dict(prefs) if prefs else {}
+
             if self.engine:
                 self._ensure_user_preferences_table()
                 with self.engine.connect() as conn:

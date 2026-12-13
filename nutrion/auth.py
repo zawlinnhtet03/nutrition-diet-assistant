@@ -28,7 +28,6 @@ class AuthManager:
         self.supabase_url = settings.supabase_url
         self.supabase_key = settings.supabase_public_key
 
-        self.engine = create_engine(self.database_url) if self.database_url else None
         self.supabase = None
         if self.supabase_url and self.supabase_key:
             try:
@@ -36,6 +35,14 @@ class AuthManager:
             except Exception as exc:
                 logger.exception("Failed to initialize Supabase Auth client: %s", exc)
                 self.supabase = None
+
+        self.engine = None
+        if self.supabase is None and self.database_url:
+            try:
+                self.engine = create_engine(self.database_url)
+            except Exception as exc:
+                logger.warning("SQLAlchemy engine unavailable (%s); using local fallback", exc)
+                self.engine = None
 
     @staticmethod
     def hash_password(password: str, salt: str | None = None) -> str:
@@ -68,6 +75,19 @@ class AuthManager:
         return hmac.compare_digest(legacy, stored_hash)
 
     def _upsert_user_profile(self, user_id: str, email: str, full_name: str) -> None:
+        if self.supabase is not None:
+            try:
+                self.supabase.table("users").upsert(
+                    {
+                        "id": user_id,
+                        "email": email,
+                        "full_name": full_name,
+                    },
+                    on_conflict="id",
+                ).execute()
+                return
+            except Exception as exc:
+                logger.warning("Could not upsert user profile via Supabase REST: %s", exc)
         if not self.engine:
             return
         try:
@@ -87,6 +107,13 @@ class AuthManager:
                 conn.commit()
         except Exception as exc:
             logger.warning("Could not upsert user profile in Postgres: %s", exc)
+
+    def logout(self) -> None:
+        if self.supabase is not None:
+            try:
+                self.supabase.auth.sign_out()
+            except Exception as exc:
+                logger.debug("Supabase sign_out warning: %s", exc)
 
     def signup(self, email: str, password: str, full_name: str) -> bool:
         """Register a new user via Supabase Auth or local session-state fallback."""

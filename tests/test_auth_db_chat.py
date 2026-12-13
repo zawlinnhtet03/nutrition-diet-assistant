@@ -107,3 +107,143 @@ def test_database_delete_not_today_preserves_other_users_and_summary():
     summary = db.get_user_nutrition_summary("u1", days=7)
     assert summary["total_meals"] == 1
     assert summary["avg_calories"] == 500.0
+
+
+def test_database_and_chat_managers_supabase_rest_backend():
+    """Verify Supabase REST API path works end-to-end without DATABASE_URL."""
+
+    class _FakeResp:
+        def __init__(self, data):
+            self.data = data
+
+    class _FakeQuery:
+        def __init__(self, store, table_name):
+            self._store = store
+            self._table = table_name
+            self._op = "select"
+            self._payload = None
+            self._filters = []
+            self._in_filter = None
+            self._order = []
+            self._limit = None
+
+        def select(self, _cols):
+            self._op = "select"
+            return self
+
+        def insert(self, payload):
+            self._op = "insert"
+            self._payload = payload
+            return self
+
+        def upsert(self, payload, on_conflict=None):
+            self._op = "upsert"
+            self._payload = payload
+            self._conflict = on_conflict
+            return self
+
+        def update(self, payload):
+            self._op = "update"
+            self._payload = payload
+            return self
+
+        def delete(self):
+            self._op = "delete"
+            return self
+
+        def eq(self, col, val):
+            self._filters.append((col, val))
+            return self
+
+        def in_(self, col, vals):
+            self._in_filter = (col, set(vals))
+            return self
+
+        def order(self, col, desc=False):
+            self._order.append((col, desc))
+            return self
+
+        def limit(self, n):
+            self._limit = n
+            return self
+
+        def _match(self, row):
+            for col, val in self._filters:
+                if row.get(col) != val:
+                    return False
+            if self._in_filter:
+                col, vals = self._in_filter
+                if row.get(col) not in vals:
+                    return False
+            return True
+
+        def execute(self):
+            rows = self._store.setdefault(self._table, [])
+            if self._op == "insert":
+                rows.append(dict(self._payload))
+                return _FakeResp([self._payload])
+            if self._op == "upsert":
+                key = self._conflict or "id"
+                for idx, r in enumerate(rows):
+                    if r.get(key) == self._payload.get(key):
+                        rows[idx] = dict(self._payload)
+                        return _FakeResp([self._payload])
+                rows.append(dict(self._payload))
+                return _FakeResp([self._payload])
+            if self._op == "update":
+                updated = []
+                for r in rows:
+                    if self._match(r):
+                        r.update(self._payload)
+                        updated.append(r)
+                return _FakeResp(updated)
+            if self._op == "delete":
+                kept, removed = [], []
+                for r in rows:
+                    (removed if self._match(r) else kept).append(r)
+                self._store[self._table] = kept
+                return _FakeResp(removed)
+            matched = [dict(r) for r in rows if self._match(r)]
+            for col, desc in reversed(self._order):
+                matched.sort(key=lambda r, c=col: str(r.get(c, "")), reverse=desc)
+            if self._limit is not None:
+                matched = matched[: self._limit]
+            return _FakeResp(matched)
+
+    class _FakeSupabase:
+        def __init__(self):
+            self.store = {}
+
+        def table(self, name):
+            return _FakeQuery(self.store, name)
+
+    sb = _FakeSupabase()
+    db = DatabaseManager(database_url="", supabase_client=sb)
+    cm = ChatManager(database_url="", supabase_client=sb)
+    assert db.backend_name == "supabase"
+    assert cm.backend_name == "supabase"
+
+    # Preferences upsert + fetch
+    assert db.save_user_preferences("u1", {"Current_Goals": "Muscle Gain"}) is True
+    assert db.get_user_preferences("u1")["Current_Goals"] == "Muscle Gain"
+
+    # Meal log + analysis + delete
+    mid = db.save_meal_log("u1", "200g salmon")
+    assert mid
+    assert db.save_nutrition_analysis(mid, 416, 40, 0, 26, "High protein") is True
+    assert len(db.get_user_meal_logs("u1")) == 1
+    assert db.get_nutrition_analysis_by_meal(mid)["calories"] == 416.0
+    assert db.delete_meal_log(mid) is True
+    assert db.get_user_meal_logs("u1") == []
+
+    # Chat session CRUD
+    sid = cm.create_new_chat_session("u1", title="Diet Q&A", category="General")
+    assert sid
+    assert cm.add_message_to_chat(sid, "u1", "Salt limit?", "Under 5g/day.") is True
+    assert len(cm.get_chat_history(sid, "u1")) == 1
+    assert cm.update_chat_session_title(sid, "u1", "WHO Salt") is True
+    assert cm.pin_chat_session(sid, "u1", True) is True
+    sessions = cm.get_user_chat_sessions("u1")
+    assert sessions[0]["title"] == "WHO Salt" and sessions[0]["is_pinned"] is True
+    assert cm.delete_chat_session(sid, "u1") is True
+    assert cm.get_user_chat_sessions("u1") == []

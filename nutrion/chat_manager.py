@@ -1,4 +1,4 @@
-"""Chat session manager supporting PostgreSQL and Streamlit session-state fallback."""
+"""Chat session manager: Supabase REST API (RLS-native) -> SQLAlchemy -> session-state fallback."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from typing import Any
 
 import streamlit as st
 from sqlalchemy import create_engine, text
+from supabase import Client, create_client
 
 from nutrion.config import get_logger, get_settings
 
@@ -19,10 +20,42 @@ def _utc_now() -> datetime:
 
 
 class ChatManager:
-    def __init__(self, database_url: str | None = None):
+    def __init__(
+        self,
+        database_url: str | None = None,
+        supabase_client: Client | None = None,
+    ):
         settings = get_settings()
+        self.supabase: Client | None = supabase_client
         self.database_url = database_url if database_url is not None else settings.database_url
-        self.engine = create_engine(self.database_url) if self.database_url else None
+        self.engine = None
+
+        if (
+            self.supabase is None
+            and database_url is None
+            and settings.supabase_url
+            and settings.supabase_public_key
+        ):
+            try:
+                self.supabase = create_client(settings.supabase_url, settings.supabase_public_key)
+            except Exception as exc:
+                logger.warning("Could not initialize Supabase chat client: %s", exc)
+                self.supabase = None
+
+        if self.supabase is None and self.database_url:
+            try:
+                self.engine = create_engine(self.database_url)
+            except Exception as exc:
+                logger.warning("SQLAlchemy engine unavailable (%s); using session fallback", exc)
+                self.engine = None
+
+    @property
+    def backend_name(self) -> str:
+        if self.supabase is not None:
+            return "supabase"
+        if self.engine is not None:
+            return "sqlalchemy"
+        return "session_state"
 
     @staticmethod
     def _sessions_store() -> dict[str, dict[str, Any]]:
@@ -35,15 +68,35 @@ class ChatManager:
     ) -> str | None:
         session_id = str(uuid.uuid4())
         now = _utc_now()
-        if not title or not title.strip():
-            title = now.strftime("Chat %Y-%m-%d %H:%M")
+        now_iso = now.isoformat()
+        cleaned_title = title.strip() if (title and title.strip()) else now.strftime("Chat %Y-%m-%d %H:%M")
+        cat = category or "General"
+
+        if self.supabase is not None:
+            try:
+                self.supabase.table("chat_sessions").insert(
+                    {
+                        "id": session_id,
+                        "user_id": user_id,
+                        "title": cleaned_title,
+                        "category": cat,
+                        "is_pinned": False,
+                        "created_at": now_iso,
+                        "updated_at": now_iso,
+                    }
+                ).execute()
+                return session_id
+            except Exception as exc:
+                logger.exception("Failed to create chat session (Supabase): %s", exc)
+                st.error(f"Failed to create chat session: {exc}")
+                return None
 
         if not self.engine:
             store = self._sessions_store()
             store[session_id] = {
                 "user_id": user_id,
-                "title": title.strip(),
-                "category": category or "General",
+                "title": cleaned_title,
+                "category": cat,
                 "created_at": now,
                 "updated_at": now,
                 "is_pinned": False,
@@ -63,8 +116,8 @@ class ChatManager:
                     {
                         "id": session_id,
                         "user_id": user_id,
-                        "title": title.strip(),
-                        "category": category or "General",
+                        "title": cleaned_title,
+                        "category": cat,
                     },
                 )
                 conn.commit()
@@ -75,6 +128,34 @@ class ChatManager:
             return None
 
     def get_user_chat_sessions(self, user_id: str) -> list[dict[str, Any]]:
+        if self.supabase is not None:
+            try:
+                rows = (
+                    self.supabase.table("chat_sessions")
+                    .select("id, title, category, created_at, updated_at, is_pinned")
+                    .eq("user_id", user_id)
+                    .order("is_pinned", desc=True)
+                    .order("updated_at", desc=True)
+                    .execute()
+                    .data
+                    or []
+                )
+                return [
+                    {
+                        "id": str(r["id"]),
+                        "title": r.get("title", "Untitled"),
+                        "category": r.get("category") or "General",
+                        "created_at": r.get("created_at"),
+                        "updated_at": r.get("updated_at"),
+                        "is_pinned": bool(r.get("is_pinned", False)),
+                    }
+                    for r in rows
+                ]
+            except Exception as exc:
+                logger.exception("Failed to load chat sessions (Supabase): %s", exc)
+                st.error(f"Failed to load chat sessions: {exc}")
+                return []
+
         if not self.engine:
             store = self._sessions_store()
             sessions = [
@@ -124,6 +205,31 @@ class ChatManager:
             return []
 
     def get_chat_history(self, session_id: str, user_id: str | None = None) -> list[dict[str, Any]]:
+        if self.supabase is not None:
+            try:
+                query = (
+                    self.supabase.table("chat_history")
+                    .select("id, user_message, assistant_response, created_at, feedback")
+                    .eq("session_id", session_id)
+                )
+                if user_id:
+                    query = query.eq("user_id", user_id)
+                rows = query.order("created_at", desc=False).execute().data or []
+                return [
+                    {
+                        "id": str(r.get("id") or uuid.uuid4()),
+                        "user_message": r.get("user_message", ""),
+                        "assistant_response": r.get("assistant_response", ""),
+                        "created_at": r.get("created_at"),
+                        "feedback": r.get("feedback"),
+                    }
+                    for r in rows
+                ]
+            except Exception as exc:
+                logger.exception("Failed to load chat history (Supabase): %s", exc)
+                st.error(f"Failed to load chat history: {exc}")
+                return []
+
         if not self.engine:
             session = self._sessions_store().get(session_id)
             if session and (user_id is None or session.get("user_id") == user_id):
@@ -175,6 +281,29 @@ class ChatManager:
         self, session_id: str, user_id: str, user_message: str, assistant_response: str
     ) -> bool:
         now = _utc_now()
+        now_iso = now.isoformat()
+
+        if self.supabase is not None:
+            try:
+                self.supabase.table("chat_history").insert(
+                    {
+                        "id": str(uuid.uuid4()),
+                        "session_id": session_id,
+                        "user_id": user_id,
+                        "user_message": user_message,
+                        "assistant_response": assistant_response,
+                        "created_at": now_iso,
+                    }
+                ).execute()
+                self.supabase.table("chat_sessions").update({"updated_at": now_iso}).eq(
+                    "id", session_id
+                ).eq("user_id", user_id).execute()
+                return True
+            except Exception as exc:
+                logger.exception("Failed to save message (Supabase): %s", exc)
+                st.error(f"Failed to save message: {exc}")
+                return False
+
         if not self.engine:
             session = self._sessions_store().get(session_id)
             if not session or session["user_id"] != user_id:
@@ -215,6 +344,24 @@ class ChatManager:
             return False
 
     def delete_chat_session(self, session_id: str, user_id: str) -> bool:
+        if self.supabase is not None:
+            try:
+                self.supabase.table("chat_history").delete().eq("session_id", session_id).eq(
+                    "user_id", user_id
+                ).execute()
+                res = (
+                    self.supabase.table("chat_sessions")
+                    .delete()
+                    .eq("id", session_id)
+                    .eq("user_id", user_id)
+                    .execute()
+                )
+                return bool(res.data)
+            except Exception as exc:
+                logger.exception("Failed to delete chat session (Supabase): %s", exc)
+                st.error(f"Failed to delete chat session: {exc}")
+                return False
+
         if not self.engine:
             store = self._sessions_store()
             session = store.get(session_id)
@@ -240,6 +387,21 @@ class ChatManager:
         cleaned = (new_title or "").strip()
         if not cleaned:
             return False
+
+        if self.supabase is not None:
+            try:
+                res = (
+                    self.supabase.table("chat_sessions")
+                    .update({"title": cleaned, "updated_at": _utc_now().isoformat()})
+                    .eq("id", session_id)
+                    .eq("user_id", user_id)
+                    .execute()
+                )
+                return bool(res.data)
+            except Exception as exc:
+                logger.exception("Failed to update chat title (Supabase): %s", exc)
+                st.error(f"Failed to update chat title: {exc}")
+                return False
 
         if not self.engine:
             store = self._sessions_store()
@@ -270,6 +432,21 @@ class ChatManager:
             return False
 
     def pin_chat_session(self, session_id: str, user_id: str, pin: bool = True) -> bool:
+        if self.supabase is not None:
+            try:
+                res = (
+                    self.supabase.table("chat_sessions")
+                    .update({"is_pinned": bool(pin), "updated_at": _utc_now().isoformat()})
+                    .eq("id", session_id)
+                    .eq("user_id", user_id)
+                    .execute()
+                )
+                return bool(res.data)
+            except Exception as exc:
+                logger.exception("Failed to pin/unpin chat (Supabase): %s", exc)
+                st.error(f"Failed to pin/unpin chat: {exc}")
+                return False
+
         if not self.engine:
             store = self._sessions_store()
             session = store.get(session_id)
