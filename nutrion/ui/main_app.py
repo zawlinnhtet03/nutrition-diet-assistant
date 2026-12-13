@@ -237,7 +237,7 @@ def render_app() -> None:
                         <h2 style="margin-top: 0; margin-bottom: 8px;">🍚 <b>Welcome to Nutrion</b> 🥗</h2>
                         <h4 style="margin-top: 0; margin-bottom: 16px;">Smart Nutrition and Diet Assistant</h4>
                         <p style="font-size: 15px; color: #666; margin-top: 0; margin-bottom: 0;">
-                            Your personal AI-powered nutrition companion for healthier eating habits
+                            Your personal nutrition companion for healthier eating habits
                         </p>
                     </div>
                     """,
