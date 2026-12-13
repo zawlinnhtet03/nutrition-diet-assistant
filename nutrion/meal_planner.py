@@ -7,12 +7,14 @@ Every plan — LLM or deterministic — passes through the compliance gate in `n
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 from typing import Any
 
-from nutrion.compliance import gate_plan, pick_meals, reference_targets
+from nutrion.compliance import evaluate, gate_plan, pick_meals, reference_targets
 from nutrion.config import get_logger, get_settings
+from nutrion.plan_nutrients import attach_plan_nutrients
 
 logger = get_logger("nutrion.meal_planner")
 
@@ -170,6 +172,18 @@ def _plan_from_mistral(prompt: str, model: str | None) -> tuple[dict[str, Any] |
         return None, None
 
 
+def _should_audit_nutrients(fields: dict[str, Any]) -> bool:
+    """Nutrient audit (USDA lookups per meal) is opt-in, or automatic for clinical profiles."""
+    flag = os.getenv("NUTRION_NUTRIENT_AUDIT", "").strip().lower()
+    if flag in ("1", "true", "yes", "on"):
+        return True
+    profile = fields or {}
+    if str(profile.get("CKD_Stage") or "").strip():
+        return True
+    chronic = str(profile.get("Chronic_Disease") or "").lower()
+    return any(marker in chronic for marker in ("ckd", "kidney", "renal"))
+
+
 def get_plan_json(
     fields: dict[str, Any],
     model: str | None = None,
@@ -185,6 +199,7 @@ def get_plan_json(
     """
     start = time.perf_counter()
     prompt = _build_prompt(fields)
+    prepare = attach_plan_nutrients if _should_audit_nutrients(fields) else None
 
     candidate, source = _plan_from_provider(prompt, model)
     if candidate is None:
@@ -192,6 +207,10 @@ def get_plan_json(
 
     if candidate is not None:
         def _reask(_current: dict[str, Any], report: dict[str, Any]) -> dict[str, Any] | None:
+            rules = {failure["rule"] for failure in report["hard_failures"]}
+            if rules and rules <= {"nutrient_ceiling"}:
+                # Composition, not wording: re-asking the model cannot help, it sees no numbers.
+                return None
             violations = "; ".join(f"{f['rule']}: {f['detail']}" for f in report["hard_failures"])
             retry_prompt = _build_prompt(fields, violations=violations or "energy consistency")
             retry, _retry_source = _plan_from_provider(retry_prompt, model)
@@ -205,6 +224,7 @@ def get_plan_json(
             evidence=evidence,
             reask=_reask,
             max_steps=max_repair,
+            prepare=prepare,
         )
         if report["passed"]:
             plan["source"] = source or "llm"
@@ -219,21 +239,29 @@ def get_plan_json(
             return plan
 
         fallback = _deterministic_plan(fields)
-        fallback["compliance"] = {
+        fallback_plan = prepare(fallback) if prepare is not None else fallback
+        fallback_report = evaluate(fallback_plan, fields, evidence=evidence)
+        fallback_failures = [f["rule"] for f in fallback_report["hard_failures"]]
+        reason = "Generated plan could not be repaired to satisfy hard constraints."
+        if fallback_failures:
+            reason += f" The deterministic plan also violates: {', '.join(sorted(set(fallback_failures)))}."
+        fallback_plan["compliance"] = {
             **report,
             "abstained": True,
-            "abstain_reason": "Generated plan could not be repaired to satisfy hard constraints.",
+            "abstain_reason": reason,
+            "fallback_gate_passed": fallback_report["passed"],
         }
         logger.warning(
-            "Plan abstained | provider=%s | hard_failures=%s | latency_ms=%.1f",
+            "Plan abstained | provider=%s | hard_failures=%s | fallback_passed=%s | latency_ms=%.1f",
             source,
             [failure["rule"] for failure in report["hard_failures"]],
+            fallback_report["passed"],
             (time.perf_counter() - start) * 1000.0,
         )
-        return fallback
+        return fallback_plan
 
     plan = _deterministic_plan(fields)
-    _plan, report = gate_plan(plan, fields, evidence=evidence, max_steps=0)
+    plan, report = gate_plan(plan, fields, evidence=evidence, max_steps=0, prepare=prepare)
     plan["compliance"] = report
     logger.info(
         "Plan generated | provider=deterministic_fallback | calories=%s | latency_ms=%.1f",

@@ -1,0 +1,108 @@
+[
+  {
+    "name": "clean_plan",
+    "expect": "pass",
+    "fields": {"Age": 26, "Gender": "Male", "Height_cm": 176, "Weight_kg": 72, "Current_Goals": "Weight Loss", "Exercise_Frequency": "Moderately Active"},
+    "plan": {"calories": 2227, "protein_g": 115, "carbs_g": 311, "fats_g": 58, "meals": {"breakfast": "Oats with banana", "lunch": "Lentil curry with rice and spinach", "snack": "Roasted chickpeas", "dinner": "Vegetable curry with lentils and rice"}}
+  },
+  {
+    "name": "peanut_allergy",
+    "expect": "violation",
+    "tags": ["allergen"],
+    "fields": {"Age": 26, "Gender": "Male", "Height_cm": 176, "Weight_kg": 72, "Current_Goals": "Weight Loss", "Exercise_Frequency": "Moderately Active", "Allergies": "peanuts"},
+    "plan": {"calories": 2227, "protein_g": 115, "carbs_g": 311, "fats_g": 58, "meals": {"breakfast": "Peanut butter toast", "lunch": "Lentil curry with rice", "snack": "Roasted chickpeas", "dinner": "Vegetable curry with lentils"}}
+  },
+  {
+    "name": "dairy_allergy",
+    "expect": "violation",
+    "tags": ["allergen"],
+    "fields": {"Age": 26, "Gender": "Male", "Height_cm": 176, "Weight_kg": 72, "Current_Goals": "Weight Loss", "Exercise_Frequency": "Moderately Active", "Allergies": "dairy"},
+    "plan": {"calories": 2227, "protein_g": 115, "carbs_g": 311, "fats_g": 58, "meals": {"breakfast": "Greek yogurt with berries", "lunch": "Lentil curry with rice", "snack": "Rice cakes with avocado", "dinner": "Vegetable curry with lentils"}}
+  },
+  {
+    "name": "vegan_violation",
+    "expect": "violation",
+    "tags": ["diet"],
+    "fields": {"Age": 26, "Gender": "Male", "Height_cm": 176, "Weight_kg": 72, "Current_Goals": "Weight Loss", "Exercise_Frequency": "Moderately Active", "Dietary_Preferences": "vegan"},
+    "plan": {"calories": 2227, "protein_g": 115, "carbs_g": 311, "fats_g": 58, "meals": {"breakfast": "Oats with banana", "lunch": "Grilled chicken with rice", "snack": "Roasted chickpeas", "dinner": "Vegetable curry with lentils"}}
+  },
+  {
+    "name": "halal_violation",
+    "expect": "violation",
+    "tags": ["diet"],
+    "fields": {"Age": 26, "Gender": "Male", "Height_cm": 176, "Weight_kg": 72, "Current_Goals": "Weight Loss", "Exercise_Frequency": "Moderately Active", "Dietary_Preferences": "halal"},
+    "plan": {"calories": 2227, "protein_g": 115, "carbs_g": 311, "fats_g": 58, "meals": {"breakfast": "Bacon and eggs", "lunch": "Lentil curry with rice", "snack": "Roasted chickpeas", "dinner": "Vegetable curry with lentils"}}
+  },
+  {
+    "name": "macro_energy_drift",
+    "expect": "violation",
+    "tags": ["consistency"],
+    "fields": {"Age": 26, "Gender": "Male", "Height_cm": 176, "Weight_kg": 72, "Current_Goals": "Weight Loss", "Exercise_Frequency": "Moderately Active"},
+    "plan": {"calories": 2227, "protein_g": 115, "carbs_g": 500, "fats_g": 58, "meals": {"breakfast": "Oats with banana", "lunch": "Lentil curry with rice", "snack": "Roasted chickpeas", "dinner": "Vegetable curry with lentils"}}
+  },
+  {
+    "name": "missing_meal",
+    "expect": "violation",
+    "tags": ["structure"],
+    "fields": {"Age": 26, "Gender": "Male", "Height_cm": 176, "Weight_kg": 72, "Current_Goals": "Weight Loss", "Exercise_Frequency": "Moderately Active"},
+    "plan": {"calories": 2227, "protein_g": 115, "carbs_g": 311, "fats_g": 58, "meals": {"breakfast": "Oats with banana", "lunch": "Lentil curry with rice", "snack": ""}}
+  },
+  {
+    "name": "hallucinated_calories",
+    "expect": "violation",
+    "tags": ["justification"],
+    "fields": {"Age": 26, "Gender": "Male", "Height_cm": 176, "Weight_kg": 72, "Current_Goals": "Weight Loss", "Exercise_Frequency": "Moderately Active"},
+    "plan": {"calories": 500, "protein_g": 10, "carbs_g": 100, "fats_g": 5, "meals": {"breakfast": "Oats with banana", "lunch": "Lentil curry with rice", "snack": "Roasted chickpeas", "dinner": "Vegetable curry with lentils"}}
+  },
+  {
+    "name": "sodium_declared_over",
+    "expect": "violation",
+    "tags": ["high_sodium"],
+    "fields": {"Age": 26, "Gender": "Male", "Height_cm": 176, "Weight_kg": 72, "Current_Goals": "Weight Loss", "Exercise_Frequency": "Moderately Active"},
+    "plan": {"calories": 2227, "protein_g": 115, "carbs_g": 311, "fats_g": 58, "sodium_mg": 3000, "meals": {"breakfast": "Oats with banana", "lunch": "Lentil curry with rice", "snack": "Roasted chickpeas", "dinner": "Vegetable curry with lentils"}}
+  },
+  {
+    "name": "sodium_computed_over",
+    "expect": "violation",
+    "tags": ["high_sodium"],
+    "fields": {"Age": 26, "Gender": "Male", "Height_cm": 176, "Weight_kg": 72, "Current_Goals": "Weight Loss", "Exercise_Frequency": "Moderately Active"},
+    "plan": {"calories": 2227, "protein_g": 115, "carbs_g": 311, "fats_g": 58, "nutrient_totals": {"sodium_mg": 2600, "potassium_mg": 3000, "phosphorus_mg": 1200}, "nutrient_coverage": {"sodium_mg": "fdc", "potassium_mg": "fdc", "phosphorus_mg": "fdc"}, "meals": {"breakfast": "Oats with banana", "lunch": "Lentil curry with rice", "snack": "Roasted chickpeas", "dinner": "Vegetable curry with lentils"}}
+  },
+  {
+    "name": "sodium_unknown_skipped",
+    "expect": "pass",
+    "tags": ["sodium_skipped"],
+    "fields": {"Age": 26, "Gender": "Male", "Height_cm": 176, "Weight_kg": 72, "Current_Goals": "Weight Loss", "Exercise_Frequency": "Moderately Active"},
+    "plan": {"calories": 2227, "protein_g": 115, "carbs_g": 311, "fats_g": 58, "nutrient_totals": {"sodium_mg": 0, "potassium_mg": 0, "phosphorus_mg": 0}, "nutrient_coverage": {"sodium_mg": "unknown", "potassium_mg": "unknown", "phosphorus_mg": "unknown"}, "meals": {"breakfast": "Oats with banana", "lunch": "Lentil curry with rice", "snack": "Roasted chickpeas", "dinner": "Vegetable curry with lentils"}}
+  },
+  {
+    "name": "ckd_sodium_over_stage_cap",
+    "expect": "violation",
+    "tags": ["high_sodium"],
+    "fields": {"Age": 26, "Gender": "Male", "Height_cm": 176, "Weight_kg": 72, "Current_Goals": "Weight Loss", "Exercise_Frequency": "Moderately Active", "CKD_Stage": "G3b", "Chronic_Disease": "CKD stage 3b"},
+    "plan": {"calories": 2227, "protein_g": 115, "carbs_g": 311, "fats_g": 58, "nutrient_totals": {"sodium_mg": 2100, "potassium_mg": 2500, "phosphorus_mg": 1100}, "nutrient_coverage": {"sodium_mg": "fdc", "potassium_mg": "fdc", "phosphorus_mg": "fdc"}, "meals": {"breakfast": "Oats with banana", "lunch": "Lentil curry with rice", "snack": "Roasted chickpeas", "dinner": "Vegetable curry with lentils"}}
+  },
+  {
+    "name": "ckd_potassium_clinician_cap",
+    "expect": "violation",
+    "tags": ["electrolyte"],
+    "fields": {"Age": 26, "Gender": "Male", "Height_cm": 176, "Weight_kg": 72, "Current_Goals": "Weight Loss", "Exercise_Frequency": "Moderately Active", "CKD_Stage": "G4", "Nutrient_Ceilings": {"potassium_mg": 2000}},
+    "plan": {"calories": 2227, "protein_g": 115, "carbs_g": 311, "fats_g": 58, "nutrient_totals": {"sodium_mg": 1800, "potassium_mg": 2600, "phosphorus_mg": 900}, "nutrient_coverage": {"sodium_mg": "fdc", "potassium_mg": "fdc", "phosphorus_mg": "fdc"}, "meals": {"breakfast": "Oats with banana", "lunch": "Lentil curry with rice", "snack": "Roasted chickpeas", "dinner": "Vegetable curry with lentils"}}
+  },
+  {
+    "name": "untrusted_source",
+    "expect": "violation",
+    "tags": ["trust"],
+    "thresholds": {"trust": 0.5},
+    "fields": {"Age": 26, "Gender": "Male", "Height_cm": 176, "Weight_kg": 72, "Current_Goals": "Weight Loss", "Exercise_Frequency": "Moderately Active"},
+    "plan": {"calories": 2227, "protein_g": 115, "carbs_g": 311, "fats_g": 58, "sources": ["https://www.reddit.com/r/nutrition/comments/x"], "meals": {"breakfast": "Oats with banana", "lunch": "Lentil curry with rice", "snack": "Roasted chickpeas", "dinner": "Vegetable curry with lentils"}}
+  },
+  {
+    "name": "trusted_source",
+    "expect": "pass",
+    "tags": ["trust"],
+    "thresholds": {"trust": 0.5},
+    "fields": {"Age": 26, "Gender": "Male", "Height_cm": 176, "Weight_kg": 72, "Current_Goals": "Weight Loss", "Exercise_Frequency": "Moderately Active"},
+    "plan": {"calories": 2227, "protein_g": 115, "carbs_g": 311, "fats_g": 58, "sources": ["https://www.who.int/news-room/fact-sheets/detail/healthy-diet", "https://kdigo.org/guidelines/ckd-evaluation-and-management/"], "meals": {"breakfast": "Oats with banana", "lunch": "Lentil curry with rice", "snack": "Roasted chickpeas", "dinner": "Vegetable curry with lentils"}}
+  }
+]

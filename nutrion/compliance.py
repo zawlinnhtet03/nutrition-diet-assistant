@@ -119,6 +119,30 @@ MEAL_BANK: dict[str, tuple[tuple[str, frozenset[str]], ...]] = {
 # Conservative, guideline-consistent defaults; override per profile via `Nutrient_Ceilings`.
 DEFAULT_CEILINGS: dict[str, float] = {"sodium_mg": 2300.0}
 
+# KDIGO 2024 tightens sodium for CKD (<2 g/day). Potassium and phosphorus are *individualized*
+# in the guideline, so they are only enforced when a clinician supplies them through
+# `Nutrient_Ceilings` — this module never invents clinical caps.
+CKD_CEILINGS: dict[str, float] = {"sodium_mg": 2000.0}
+CKD_MARKERS: tuple[str, ...] = ("ckd", "chronic kidney", "kidney", "renal")
+
+# T(a) trust aggregation: most-trusted-first table, matched as a substring of the source string.
+SOURCE_TRUST: tuple[tuple[str, float], ...] = (
+    ("kdigo.org", 1.0),
+    ("who.int", 1.0),
+    ("fao.org", 1.0),
+    ("usda.gov", 1.0),
+    ("nal.usda.gov", 1.0),
+    ("hsph.harvard.edu", 0.9),
+    ("nih.gov", 0.9),
+    ("ncbi.nlm.nih.gov", 0.9),
+    ("nhs.uk", 0.85),
+    ("mayoclinic.org", 0.8),
+    ("wikipedia.org", 0.4),
+    ("reddit.com", 0.2),
+    ("quora.com", 0.2),
+)
+DEFAULT_SOURCE_TRUST = 0.5
+
 DEFAULT_THRESHOLDS: dict[str, float] = {"soft": 0.6, "justification": 0.75, "trust": 0.0}
 
 SOFT_WEIGHTS: dict[str, float] = {
@@ -178,6 +202,55 @@ def _normalize_diets(items: list[str]) -> set[str]:
     return diets
 
 
+def resolve_ceilings(fields: dict[str, Any]) -> dict[str, float]:
+    """Ceilings for this profile: population default -> CKD tightening -> clinician overrides."""
+    f = fields or {}
+    ceilings = dict(DEFAULT_CEILINGS)
+    stage = str(f.get("CKD_Stage") or "").strip()
+    chronic = str(f.get("Chronic_Disease") or "").lower()
+    if stage or any(marker in chronic for marker in CKD_MARKERS):
+        ceilings.update(CKD_CEILINGS)
+    custom = f.get("Nutrient_Ceilings") or {}
+    if isinstance(custom, dict):
+        for key, value in custom.items():
+            amount = _as_float(value)
+            if amount is not None:
+                ceilings[key] = amount
+    return ceilings
+
+
+def source_trust(source: str) -> float:
+    """Trust weight T(d) for one cited source, matched against the SOURCE_TRUST table."""
+    text = str(source or "").lower()
+    for domain, score in SOURCE_TRUST:
+        if domain in text:
+            return score
+    return DEFAULT_SOURCE_TRUST
+
+
+def trust_score(sources: Any) -> float:
+    """T(a) = min trust across the cited sources; 1.0 when the answer cites nothing."""
+    if isinstance(sources, str):
+        sources = [sources]
+    scores = [source_trust(str(item)) for item in (sources or []) if str(item).strip()]
+    return min(scores) if scores else 1.0
+
+
+def _nutrient_value(plan: dict[str, Any], nutrient: str) -> tuple[float | None, str]:
+    """Resolve a nutrient from the computed audit first, then from a declared field."""
+    totals = plan.get("nutrient_totals") or {}
+    coverage = plan.get("nutrient_coverage") or {}
+    if isinstance(totals, dict) and nutrient in totals:
+        source = str(coverage.get(nutrient) or "computed")
+        if source == "unknown":
+            return None, "unknown"
+        return _as_float(totals.get(nutrient)), source
+    value = _as_float(plan.get(nutrient))
+    if value is None:
+        return None, "absent"
+    return value, "declared"
+
+
 def profile_context(fields: dict[str, Any]) -> dict[str, Any]:
     """Turn a raw profile form into the state s_t used by the rules."""
     allergies = _norm_list((fields or {}).get("Allergies")) or _norm_list((fields or {}).get("Allergy"))
@@ -189,7 +262,7 @@ def profile_context(fields: dict[str, Any]) -> dict[str, Any]:
         "goal": str((fields or {}).get("Current_Goals") or "Maintenance"),
         "cuisine": str((fields or {}).get("Preferred_Cuisine") or "").strip().lower(),
         "weight_kg": _as_float((fields or {}).get("Weight_kg")),
-        "ceilings": {**DEFAULT_CEILINGS, **((fields or {}).get("Nutrient_Ceilings") or {})},
+        "ceilings": resolve_ceilings(fields),
     }
 
 
@@ -228,25 +301,31 @@ def reference_targets(fields: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def pick_meals(fields: dict[str, Any], ctx: dict[str, Any] | None = None) -> dict[str, str]:
-    """Choose one bank option per slot that satisfies the profile's exclusions."""
-    ctx = ctx or profile_context(fields)
+def _blocked_tags(ctx: dict[str, Any]) -> set[str]:
     blocked: set[str] = set()
     for diet in ctx["diets"]:
         blocked |= DIET_TAGS.get(diet, frozenset())
     for allergy in ctx["allergies"]:
         blocked |= ALLERGEN_TAGS.get(allergy, frozenset())
+    return blocked
 
-    cuisine = ctx["cuisine"]
-    meals: dict[str, str] = {}
-    for slot in MEAL_SLOTS:
-        options = [text for text, tags in MEAL_BANK[slot] if not (tags & blocked)]
-        options = options or [text for text, _tags in MEAL_BANK[slot]]
-        if cuisine:
-            preferred = [text for text in options if cuisine in text.lower()]
-            options = preferred or options
-        meals[slot] = options[0]
-    return meals
+
+def bank_options(ctx: dict[str, Any], slot: str) -> list[str]:
+    """Compliant bank options for one slot, cuisine-preferred when a cuisine is requested."""
+    blocked = _blocked_tags(ctx)
+    options = [text for text, tags in MEAL_BANK[slot] if not (tags & blocked)]
+    options = options or [text for text, _tags in MEAL_BANK[slot]]
+    cuisine = ctx.get("cuisine") or ""
+    if cuisine:
+        preferred = [text for text in options if cuisine in text.lower()]
+        options = preferred or options
+    return options
+
+
+def pick_meals(fields: dict[str, Any], ctx: dict[str, Any] | None = None) -> dict[str, str]:
+    """Choose one bank option per slot that satisfies the profile's exclusions."""
+    ctx = ctx or profile_context(fields)
+    return {slot: bank_options(ctx, slot)[0] for slot in MEAL_SLOTS}
 
 
 def _plan_number(plan: dict[str, Any], key: str) -> float | None:
@@ -307,14 +386,33 @@ def hard_rules(plan: dict[str, Any], ctx: dict[str, Any], reference: dict[str, A
         if missing:
             failures.append({"rule": "meals_complete", "detail": f"missing: {', '.join(missing)}"})
 
-    for nutrient, ceiling in ctx["ceilings"].items():
-        declared = _as_float(plan.get(nutrient))
-        if declared is not None and declared > ceiling:
-            failures.append(
-                {"rule": "nutrient_ceiling", "detail": f"{nutrient}={declared:.0f} > {ceiling:.0f}"}
-            )
-
     return failures
+
+
+def ceiling_checks(
+    plan: dict[str, Any], ctx: dict[str, Any]
+) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+    """Electrolyte ceilings: (violations, skipped).
+
+    A nutrient with no composition data (`coverage == "unknown"`) is *skipped*, never treated as
+    zero intake — otherwise a local-fallback plan would silently pass a sodium cap.
+    """
+    failures: list[dict[str, str]] = []
+    skipped: list[dict[str, str]] = []
+    for nutrient, ceiling in ctx["ceilings"].items():
+        value, source = _nutrient_value(plan, nutrient)
+        if value is None:
+            skipped.append(
+                {"nutrient": nutrient, "reason": f"no composition data ({source})", "ceiling": str(ceiling)}
+            )
+        elif value > ceiling:
+            failures.append(
+                {
+                    "rule": "nutrient_ceiling",
+                    "detail": f"{nutrient}={value:.0f} ({source}) > {ceiling:.0f}",
+                }
+            )
+    return failures, skipped
 
 
 def soft_scores(plan: dict[str, Any], ctx: dict[str, Any], reference: dict[str, Any]) -> dict[str, float]:
@@ -357,6 +455,23 @@ def soft_scores(plan: dict[str, Any], ctx: dict[str, Any], reference: dict[str, 
     return scores
 
 
+def _plausibility_checks(plan: dict[str, Any], ctx: dict[str, Any], reference: dict[str, Any]) -> dict[str, bool]:
+    """Bands implied by the grounded computation; a claim outside them is not justified."""
+    weight = float(ctx.get("weight_kg") or 70.0)
+    bmr = float(reference.get("bmr") or 0.0)
+    tdee = float(reference.get("tdee") or 0.0)
+    calories = _plan_number(plan, "calories")
+    protein = _plan_number(plan, "protein_g")
+    carbs = _plan_number(plan, "carbs_g")
+    fats = _plan_number(plan, "fats_g")
+    return {
+        "calories": bool(calories) and 0.85 * bmr <= float(calories) <= 1.6 * tdee,
+        "protein_g": protein is not None and 0.6 * weight <= protein <= 3.0 * weight,
+        "fats_g": fats is not None and 0.4 * weight <= fats <= 1.6 * weight,
+        "carbs_g": carbs is not None and 0.0 <= carbs <= max(50.0, 6.0 * weight),
+    }
+
+
 def justification_coverage(
     plan: dict[str, Any],
     ctx: dict[str, Any],
@@ -370,21 +485,7 @@ def justification_coverage(
     and body weight — rather than being an invented figure. Meal claims are additionally
     supported when their text overlaps supplied evidence (retrieved KB context).
     """
-    weight = float(ctx.get("weight_kg") or 70.0)
-    bmr = float(reference.get("bmr") or 0.0)
-    tdee = float(reference.get("tdee") or 0.0)
-    calories = _plan_number(plan, "calories")
-    protein = _plan_number(plan, "protein_g")
-    carbs = _plan_number(plan, "carbs_g")
-    fats = _plan_number(plan, "fats_g")
-
-    checks = {
-        "calories": bool(calories) and 0.85 * bmr <= float(calories) <= 1.6 * tdee,
-        "protein_g": protein is not None and 0.6 * weight <= protein <= 3.0 * weight,
-        "fats_g": fats is not None and 0.4 * weight <= fats <= 1.6 * weight,
-        "carbs_g": carbs is not None and 0.0 <= carbs <= max(50.0, 6.0 * weight),
-    }
-    claims: list[tuple[str, bool]] = list(checks.items())
+    claims: list[tuple[str, bool]] = list(_plausibility_checks(plan, ctx, reference).items())
 
     evidence_tokens = {token for token in re.findall(r"[a-z]{4,}", (evidence or "").lower())}
     if evidence_tokens:
@@ -413,20 +514,30 @@ def evaluate(
     limits = {**DEFAULT_THRESHOLDS, **(thresholds or {})}
 
     failures = hard_rules(plan, ctx, reference)
+    ceiling_failures, skipped_ceilings = ceiling_checks(plan, ctx)
+    failures.extend(ceiling_failures)
     soft = soft_scores(plan, ctx, reference)
     soft_aggregate = sum(SOFT_WEIGHTS[name] * score for name, score in soft.items())
     justification, unsupported = justification_coverage(plan, ctx, reference, evidence)
+
+    sources = plan.get("sources") or []
+    if isinstance(sources, str):
+        sources = [sources]
+    trust = trust_score(sources)
 
     passed = (
         not failures
         and soft_aggregate >= limits["soft"]
         and justification >= limits["justification"]
+        and trust >= limits["trust"]
     )
     report = {
         "passed": passed,
         "hard_failures": failures,
         "soft": {"S_soft": round(soft_aggregate, 3), "components": {k: round(v, 3) for k, v in soft.items()}},
         "justification": {"J": round(justification, 3), "unsupported": unsupported},
+        "trust": {"T": round(trust, 3), "n_sources": len(sources)},
+        "skipped_ceilings": skipped_ceilings,
         "thresholds": limits,
         "reference": reference,
         "iterations": 0,
@@ -434,11 +545,13 @@ def evaluate(
         "abstained": False,
     }
     logger.info(
-        "Compliance gate | passed=%s | hard_failures=%d | S_soft=%.2f | J=%.2f",
+        "Compliance gate | passed=%s | hard_failures=%d | S_soft=%.2f | J=%.2f | T=%.2f | skipped_ceilings=%d",
         passed,
         len(failures),
         soft_aggregate,
         justification,
+        trust,
+        len(skipped_ceilings),
     )
     return report
 
@@ -450,12 +563,6 @@ def repair_plan(plan: dict[str, Any], fields: dict[str, Any]) -> tuple[dict[str,
     reference = reference_targets(fields)
     edits: list[str] = []
     bank_meals = pick_meals(fields, ctx)
-
-    blocked: set[str] = set()
-    for diet in ctx["diets"]:
-        blocked |= DIET_TAGS.get(diet, frozenset())
-    for allergy in ctx["allergies"]:
-        blocked |= ALLERGEN_TAGS.get(allergy, frozenset())
 
     meals = dict((repaired.get("meals") or {}) if isinstance(repaired.get("meals"), dict) else {})
     for slot in MEAL_SLOTS:
@@ -493,15 +600,59 @@ def repair_plan(plan: dict[str, Any], fields: dict[str, Any]) -> tuple[dict[str,
                 repaired["calories"] = round(protein * 4 + fats * 9)
             edits.append("macros: carbs recomputed to reconcile energy")
 
+    implausible = [name for name, ok in _plausibility_checks(repaired, ctx, reference).items() if not ok]
+    if implausible:
+        repaired.update(
+            {
+                "calories": reference["calories"],
+                "protein_g": reference["protein_g"],
+                "carbs_g": reference["carbs_g"],
+                "fats_g": reference["fats_g"],
+            }
+        )
+        edits.append(f"macros: replaced with the grounded reference (implausible: {', '.join(implausible)})")
+
     for nutrient, ceiling in ctx["ceilings"].items():
-        declared = _as_float(repaired.get(nutrient))
-        if declared is not None and declared > ceiling:
+        value, source = _nutrient_value(repaired, nutrient)
+        if value is None or value <= ceiling:
+            continue
+        if source == "declared":
             repaired[nutrient] = ceiling
             edits.append(f"{nutrient}: capped at {ceiling:.0f}")
+            continue
+        swapped = _swap_highest_contributor(repaired, ctx, nutrient)
+        if swapped:
+            edits.append(swapped)
 
     if edits:
-        logger.info("Compliance repair | edits=%d | blocked_tags=%s", len(edits), sorted(blocked))
+        logger.info("Compliance repair | edits=%d | %s", len(edits), edits)
     return repaired, edits
+
+
+def _swap_highest_contributor(plan: dict[str, Any], ctx: dict[str, Any], nutrient: str) -> str | None:
+    """Replace the meal contributing most of `nutrient` with a compliant bank alternative."""
+    meals = plan.get("meals") or {}
+    if not isinstance(meals, dict):
+        return None
+    per_meal = plan.get("meal_nutrients") or {}
+    swapped: list[str] = plan.setdefault("_nutrient_swaps", [])
+    ranked = sorted(
+        MEAL_SLOTS,
+        key=lambda slot: float(((per_meal.get(slot) or {}).get("totals") or {}).get(nutrient) or 0.0),
+        reverse=True,
+    )
+    label = nutrient.replace("_mg", "")
+    for slot in ranked:
+        if f"{nutrient}:{slot}" in swapped:
+            continue
+        current = str(meals.get(slot) or "")
+        replacement = next((text for text in bank_options(ctx, slot) if text != current), None)
+        if replacement:
+            meals[slot] = replacement
+            plan["meals"] = meals
+            swapped.append(f"{nutrient}:{slot}")
+            return f"{nutrient}: {slot} swapped for a lower-{label} option"
+    return None
 
 
 def gate_plan(
@@ -511,9 +662,14 @@ def gate_plan(
     evidence: str = "",
     reask: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any] | None] | None = None,
     max_steps: int = 2,
+    prepare: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Evaluate, repair (and optionally re-ask the model) until G(a) holds or steps run out."""
-    current = dict(plan or {})
+    """Evaluate, repair (and optionally re-ask the model) until G(a) holds or steps run out.
+
+    `prepare` is where composition gets attached (e.g. `plan_nutrients.attach_plan_nutrients`);
+    it runs again after every repair so ceilings are always checked against fresh numbers.
+    """
+    current = prepare(dict(plan or {})) if prepare else dict(plan or {})
     report = evaluate(current, fields, evidence=evidence)
     steps = 0
     repairs: list[str] = []
@@ -531,8 +687,11 @@ def gate_plan(
                 repairs.append("re-asked the model with the violated rules")
         current, edits = repair_plan(current, fields)
         repairs.extend(edits)
+        if prepare is not None:
+            current = prepare(current)
         report = evaluate(current, fields, evidence=evidence)
 
     report["iterations"] = steps
     report["repairs"] = repairs
+    current.pop("_nutrient_swaps", None)
     return current, report

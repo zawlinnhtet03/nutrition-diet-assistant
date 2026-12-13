@@ -73,6 +73,29 @@ Evaluated against 126 ingested nutrition chunks in Supabase (`models/gemini-embe
 | `live_dense` | 20 | 95.00% | 0.9500 | 670.21 |
 | `live_hybrid_rrf` | 20 | 95.00% | 0.9500 | 453.83 |
 
+### Plan Compliance Benchmark (ACS / CVS / trust pass rate)
+`evals/compliance_cases.json` holds 15 labelled plan cases (allergen, diet, energy-drift, structure, hallucinated calories, declared/computed sodium, CKD stage caps, clinician potassium cap, trusted/untrusted sources). `evals/run_compliance_eval.py` reports the paper's §3.2.4/§4.3 metrics:
+
+```bash
+uv run --extra vision python evals/run_compliance_eval.py --repair --verbose
+```
+
+| Metric | Value | Cases |
+| --- | ---: | ---: |
+| ACS (gate agreement) | 100.00% | 15 |
+| CVS (high-sodium recall) | 100.00% | 3 |
+| Trust pass rate | 100.00% | 2 |
+| Mean J(a) | 0.933 | 15 |
+| Repair success | 75.00% | 12 |
+
+### Nutrient Audit (Na / K / P ceilings)
+Free-text meals carry no numbers, so ceilings are enforced against a computed composition: rule-based ingredient extraction → USDA FDC / local table, cached per meal and re-run after each repair. Coverage is reported per nutrient — a value with no composition data is listed as *skipped*, never treated as zero intake.
+
+```bash
+NUTRION_NUTRIENT_AUDIT=1 uv run --extra vision nutrion   # force the audit for any profile
+```
+The audit also switches on automatically when the profile declares `CKD_Stage` or a kidney-related `Chronic_Disease`. Expect ~15–30 s extra latency per audit pass (one USDA lookup per extracted item).
+
 ## Development & Verification
 
 ```bash
@@ -84,4 +107,6 @@ uv run --extra dev --extra vision pytest -v
 ## Known Limitations
 
 - **Single-image portion estimation**: Monocular Food-101 classification uses a fixed 200 g default because single RGB images lack scale/depth cues.
+- **Nutrient audit uses assumed portions**: the plan audit parses meal text with the rule-based extractor and assumes 100 g per unquantified item, so Na/K/P totals are indicative (they can overstate a dish) rather than lab-grade. Treat ceilings as a screening signal, and prefer stated quantities.
+- **Potassium/phosphorus caps need clinical input**: KDIGO individualizes these targets, so the engine only enforces them when a clinician supplies `Nutrient_Ceilings`.
 - **Local demo persistence**: Without Supabase credentials, accounts, meal logs, and chat sessions live in Streamlit `session_state` and reset when the browser session restarts.

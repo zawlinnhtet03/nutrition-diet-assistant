@@ -392,6 +392,8 @@ def _extract_per100g(food: dict[str, Any]) -> dict[str, float]:
         "1079": "fiber_g",
         "2000": "sugar_g",
         "1093": "sodium_mg",
+        "1092": "potassium_mg",
+        "1091": "phosphorus_mg",
     }
     nutrients = {k: 0.0 for k in targets.values()}
     if not food:
@@ -420,6 +422,10 @@ def _extract_per100g(food: dict[str, Any]) -> dict[str, float]:
             nutrients["sugar_g"] = val
         elif "sodium" in name and nutrients["sodium_mg"] == 0.0:
             nutrients["sodium_mg"] = val
+        elif "potassium" in name and nutrients["potassium_mg"] == 0.0:
+            nutrients["potassium_mg"] = val
+        elif "phosphorus" in name and nutrients["phosphorus_mg"] == 0.0:
+            nutrients["phosphorus_mg"] = val
     return nutrients
 
 
@@ -449,6 +455,8 @@ def compute_nutrition(items: list[dict[str, Any]], allow_local_fallback: bool = 
         "fiber_g": 0.0,
         "sugar_g": 0.0,
         "sodium_mg": 0.0,
+        "potassium_mg": 0.0,
+        "phosphorus_mg": 0.0,
     }
     details: list[dict[str, Any]] = []
 
@@ -482,11 +490,31 @@ def compute_nutrition(items: list[dict[str, Any]], allow_local_fallback: bool = 
     totals = {k: round(v, 2) for k, v in totals.items()}
     fdc_hits = sum(1 for d in details if d.get("fdcId") not in (None, "local_fallback"))
     local_hits = sum(1 for d in details if d.get("fdcId") == "local_fallback")
+
+    # Coverage says where each number came from; "unknown" must not be treated as zero intake.
+    coverage: dict[str, str] = {}
+    for key in totals:
+        fdc_values = [d["nutrients"].get(key, 0.0) for d in details if d.get("fdcId") not in (None, "local_fallback")]
+        local_values = [d["nutrients"].get(key, 0.0) for d in details if d.get("fdcId") == "local_fallback"]
+        if any(value > 0 for value in fdc_values):
+            coverage[key] = "fdc"
+        elif any(value > 0 for value in local_values):
+            coverage[key] = "local"
+        else:
+            coverage[key] = "unknown"
+
     logger.info(
-        "Nutrition computed | items=%d | usda_fdc=%d | local_fallback=%d | calories=%.1f",
+        "Nutrition computed | items=%d | usda_fdc=%d | local_fallback=%d | calories=%.1f | k_mg=%s | p_mg=%s",
         len(items),
         fdc_hits,
         local_hits,
         totals["calories"],
+        totals["potassium_mg"],
+        totals["phosphorus_mg"],
     )
-    return {"totals": totals, "details": details}
+    return {"totals": totals, "details": details, "coverage": coverage}
+
+
+def extract_ingredients_rules(text: str) -> dict[str, Any]:
+    """Rule-based ingredient extraction with no LLM call (used for plan nutrient audits)."""
+    return _deterministic_extract(text)

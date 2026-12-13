@@ -136,8 +136,20 @@ def render_plan_page(db_manager: Any) -> None:
                     st.markdown(
                         f"- **Gate:** {'PASS' if compliance.get('passed') else 'FAIL'} "
                         f"| **S_soft:** {soft} | **J(a):** {justification} "
+                        f"| **T(a):** {(compliance.get('trust') or {}).get('T', 1.0)} "
                         f"| **Repair steps:** {compliance.get('iterations', 0)}"
                     )
+                    nutrient_totals = plan_json.get("nutrient_totals") or {}
+                    if nutrient_totals:
+                        st.markdown(
+                            f"- **Na:** {nutrient_totals.get('sodium_mg', 0):.0f} mg · "
+                            f"**K:** {nutrient_totals.get('potassium_mg', 0):.0f} mg · "
+                            f"**P:** {nutrient_totals.get('phosphorus_mg', 0):.0f} mg"
+                        )
+                    for skip in compliance.get("skipped_ceilings") or []:
+                        st.markdown(
+                            f"- ⚪ **{skip.get('nutrient')}** ceiling not checked — {skip.get('reason')}"
+                        )
                     for failure in compliance.get("hard_failures") or []:
                         st.markdown(f"- ❌ **{failure.get('rule')}** — {failure.get('detail')}")
                     for repair in compliance.get("repairs") or []:
