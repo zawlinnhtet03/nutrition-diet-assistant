@@ -1,9 +1,66 @@
+# Python cache files
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Environment variables & secrets
+.env
+.env.local
+.env.*.local
+secrets.toml
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+env.bak/
+venv.bak/
+
+# Test & lint caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+htmlcov/
+.coverage
+
+# AI tooling metadata
 .agents/
 .claude/
-.env
+
+# Streamlit local config
 .streamlit/
-__pycache__/
+
+# IDE & OS
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Logs & local DBs
+*.log
+*.db
+*.sqlite3
+
+# Packaging
+build/
+dist/
+wheels/
+*.egg-info/
+*.egg
+MANIFEST
+
+# Local vector database & scratch
+rag/chroma_db/
+agent-base/
+api_test.py
+kaggle-5days-ai/
+
 docs/
-nutrion.egg-info/
-nutrion/
-tests/
