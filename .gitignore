@@ -1,0 +1,9 @@
+.agents/
+.claude/
+.env
+.streamlit/
+__pycache__/
+docs/
+nutrion.egg-info/
+nutrion/
+tests/
